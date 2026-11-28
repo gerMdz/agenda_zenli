@@ -384,6 +384,70 @@ const dias = computed(() => {
 })
 const turnosDia = computed(() => turnosEnDia(fecha.value))
 
+const filtroJornada = ref('todos')
+
+const conteoFiltros = computed(() => {
+  const citas = turnosDia.value.filter(t => !t.bloqueado && !t.esPreparacion)
+  return {
+    todos: citas.length,
+    por_atender: citas.filter(t => !t.asistencia || t.asistencia === 'programado').length,
+    atendidos: citas.filter(t => t.asistencia === 'atendido').length,
+    sena_pendiente: citas.filter(t => !t.sena_pagada).length,
+  }
+})
+
+const turnosDiaVisibles = computed(() => {
+  const todos = turnosDia.value
+  if (filtroJornada.value === 'todos') return todos
+  if (filtroJornada.value === 'por_atender') {
+    return todos.filter(t => t.bloqueado || t.esPreparacion || !t.asistencia || t.asistencia === 'programado')
+  }
+  if (filtroJornada.value === 'atendidos') {
+    return todos.filter(t => !t.bloqueado && !t.esPreparacion && t.asistencia === 'atendido')
+  }
+  if (filtroJornada.value === 'sena_pendiente') {
+    return todos.filter(t => !t.bloqueado && !t.esPreparacion && !t.sena_pagada)
+  }
+  return todos
+})
+
+const estadoCabina = computed(() => {
+  if (!turnosDia.value?.length) return null
+  const ahora = Date.now()
+  for (const turno of turnosDia.value) {
+    if (turno.bloqueado || turno.esPreparacion) continue
+    const tInicio = new Date(turno.inicio).getTime()
+    const tFin = new Date(turno.fin).getTime()
+    if (ahora >= tInicio && ahora < tFin) {
+      const restantesMin = Math.max(1, Math.round((tFin - ahora) / 60000))
+      return {
+        tipo: 'en_curso',
+        texto: `En sesión: ${turno.cliente} · ${turno.servicio}`,
+        horario: `${reloj.format(new Date(turno.inicio))} a ${reloj.format(new Date(turno.fin))}`,
+        detalle: `Quedan aprox. ${restantesMin} min`,
+        turno,
+      }
+    }
+  }
+  const futuros = turnosDia.value
+    .filter(t => !t.bloqueado && !t.esPreparacion && new Date(t.inicio).getTime() > ahora)
+    .sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime())
+  if (futuros.length > 0) {
+    const proximo = futuros[0]
+    const minHastaInicio = Math.round((new Date(proximo.inicio).getTime() - ahora) / 60000)
+    if (minHastaInicio <= 120) {
+      return {
+        tipo: 'proximo',
+        texto: `Próximo turno: ${proximo.cliente} · ${proximo.servicio}`,
+        horario: `${reloj.format(new Date(proximo.inicio))} hs`,
+        detalle: minHastaInicio <= 1 ? 'Comienza en instantes' : `en ${minHastaInicio} min`,
+        turno: proximo,
+      }
+    }
+  }
+  return null
+})
+
 const turnosValidosHoja = computed(() => turnosDia.value.filter(t => !t.bloqueado && !t.esPreparacion))
 const senasPagadasHoja = computed(() => turnosValidosHoja.value.filter(t => t.sena_pagada).length)
 const nombreProfesionalEnVista = computed(() => {
@@ -883,13 +947,13 @@ function limpiarTurno() {
   clienteVinculado.value = null
   fichasCoincidentes.value = null
   hora.value = ''
-  duracion.value = 20
+  duracion.value = 60
   senaPagada.value = false
   senaImporte.value = ''
   varias.value = false
-  const perfil = perfilEnVista.value || usuario.value.profesional_id
+  const perfil = perfilEnVista.value || usuario.value?.profesional_id || (datos.value?.profesionales?.length === 1 ? datos.value.profesionales[0].id : '')
   equipo.value = perfil ? [perfil] : []
-  espacio.value = datos.value.espacios.length === 1 ? datos.value.espacios[0].id : ''
+  espacio.value = datos.value?.espacios?.length === 1 ? datos.value.espacios[0].id : (datos.value?.espacios?.[0]?.id ?? '')
 }
 
 function guardarTurno() {
@@ -1142,7 +1206,19 @@ onMounted(() => {
         <section class="panel panel-calendario" aria-labelledby="titulo-agenda">
           <div class="barra cabecera-calendario">
             <div>
-              <h1 id="titulo-agenda">{{ tituloAgenda }}</h1>
+              <div class="fila-titulo-conmutador">
+                <h1 id="titulo-agenda">{{ tituloAgenda }}</h1>
+                <nav v-if="usuario.admin && datos.profesionales.length" class="conmutador-rapido-agenda" aria-label="Cambiar vista de agenda">
+                  <button type="button" class="chip-vista" :class="{ activo: !profesionalSeleccionada }" :disabled="ocupado" @click="elegirVistaAgenda('')" title="Ver agenda general con todos los turnos">
+                    General
+                  </button>
+                  <button v-for="persona in datos.profesionales" :key="persona.id" type="button"
+                    class="chip-vista" :class="{ activo: profesionalSeleccionada === persona.id }" :disabled="ocupado"
+                    @click="elegirVistaAgenda(persona.id)" :title="`Ver solo la agenda de ${persona.nombre}`">
+                    {{ persona.id === usuario.profesional_id ? 'Mi agenda' : persona.nombre.split(' ')[0] }}
+                  </button>
+                </nav>
+              </div>
               <p>{{ encabezadoPeriodo }}</p>
             </div>
             <div class="selector-vista" aria-label="Vista de calendario">
@@ -1198,9 +1274,39 @@ onMounted(() => {
           <button v-if="usuario.admin && !sinConexion" type="button" class="secundario" :disabled="ocupado" @click="alternarFeriado">
             {{ feriadoSeleccionado ? 'Quitar feriado de este día' : 'Marcar este día como feriado' }}
           </button>
+
+          <!-- Indicador de sesión actual o próxima (Status de cabina) -->
+          <div v-if="estadoCabina" class="banner-estado-cabina" :class="`banner-estado-cabina--${estadoCabina.tipo}`">
+            <span class="icono-cabina" aria-hidden="true">{{ estadoCabina.tipo === 'en_curso' ? '🌿' : '⏳' }}</span>
+            <div class="info-cabina">
+              <strong>{{ estadoCabina.texto }}</strong>
+              <small>{{ estadoCabina.horario }} · <span class="destacado-tiempo">{{ estadoCabina.detalle }}</span></small>
+            </div>
+          </div>
+
+          <!-- Filtros rápidos de jornada -->
+          <div v-if="turnosDia.length" class="barra-filtros-jornada" role="group" aria-label="Filtrar turnos del día">
+            <button type="button" class="chip-filtro" :class="{ activo: filtroJornada === 'todos' }" @click="filtroJornada = 'todos'">
+              Todos <span class="conteo-chip">{{ conteoFiltros.todos }}</span>
+            </button>
+            <button v-if="conteoFiltros.por_atender" type="button" class="chip-filtro" :class="{ activo: filtroJornada === 'por_atender' }" @click="filtroJornada = 'por_atender'">
+              Por atender <span class="conteo-chip">{{ conteoFiltros.por_atender }}</span>
+            </button>
+            <button v-if="conteoFiltros.atendidos" type="button" class="chip-filtro" :class="{ activo: filtroJornada === 'atendidos' }" @click="filtroJornada = 'atendidos'">
+              Atendidos <span class="conteo-chip">{{ conteoFiltros.atendidos }}</span>
+            </button>
+            <button v-if="conteoFiltros.sena_pendiente" type="button" class="chip-filtro chip-filtro--alerta" :class="{ activo: filtroJornada === 'sena_pendiente' }" @click="filtroJornada = 'sena_pendiente'">
+              Seña pendiente <span class="conteo-chip">{{ conteoFiltros.sena_pendiente }}</span>
+            </button>
+          </div>
+
           <p v-if="!turnosDia.length">No hay turnos ni horarios no disponibles para este día.</p>
+          <p v-else-if="!turnosDiaVisibles.length" class="aviso-filtro-vacio">
+            No hay turnos para el filtro seleccionado.
+            <button type="button" class="secundario boton-quitar-filtro" @click="filtroJornada = 'todos'">Ver todos ({{ conteoFiltros.todos }})</button>
+          </p>
           <ul v-else class="turnos">
-            <li v-for="turno in turnosDia" :key="turno.id" :id="`agenda-fila-${turno.id}`" tabindex="-1" :class="{ propio: !turno.bloqueado && esPropio(turno), bloqueado: turno.bloqueado }">
+            <li v-for="turno in turnosDiaVisibles" :key="turno.id" :id="`agenda-fila-${turno.id}`" tabindex="-1" :class="{ propio: !turno.bloqueado && esPropio(turno), bloqueado: turno.bloqueado }">
               <strong>{{ horarioVisible(turno) }}</strong>
               <div class="detalle-turno">
                 <span v-if="turno.bloqueado" class="marca-bloqueo">Profesional no disponible</span>
@@ -1210,6 +1316,17 @@ onMounted(() => {
                   <span v-if="turno.cliente_no_contactar" class="badge-no-contactar" title="El cliente solicitó no ser contactado">🚫 No contactar</span>
                   <small v-if="esPropio(turno)" class="mio">Mi turno</small>
                 </span>
+
+                <!-- Alerta de cabina / Ficha técnica rápida -->
+                <div v-if="turno.cliente_observacion" class="alerta-cabina" title="Observación o indicación de sesión para esta persona">
+                  <span class="icono-alerta-cabina" aria-hidden="true">📋</span>
+                  <span><strong>Nota:</strong> {{ turno.cliente_observacion }}</span>
+                </div>
+                <!-- Última sesión previa -->
+                <small v-if="turno.cliente_ultima_visita" class="visita-previa">
+                  🕒 Última visita: {{ turno.cliente_ultima_visita }}
+                </small>
+
                 <small v-if="turno.asistencia" class="asistencia" :class="turno.asistencia">{{ estadosAsistencia[turno.asistencia] }}</small>
                 <button v-if="!sinConexion && turno.cliente_id" type="button" class="secundario" :disabled="ocupado" @click="mostrarFicha(turno.cliente_id)">Ver ficha</button>
                 <a v-if="!sinConexion && turno.cliente_telefono && enlaceWhatsAppTurno(turno)"
@@ -1248,9 +1365,12 @@ onMounted(() => {
         </section>
 
         <aside class="columna-resumen" aria-label="Resumen de agenda">
-          <section class="panel solicitudes" aria-labelledby="titulo-solicitudes">
-            <h2 id="titulo-solicitudes">Solicitudes pendientes</h2>
-            <p>Las reservas se gestionan desde la agenda interna.</p>
+          <section class="panel solicitudes solicitudes--compacto" aria-labelledby="titulo-solicitudes">
+            <div class="cabecera-solicitudes-compacta">
+              <h2 id="titulo-solicitudes">Solicitudes</h2>
+              <span class="badge-solicitudes-cero">0 pendientes</span>
+            </div>
+            <p class="texto-solicitudes-vacio">Las reservas se gestionan desde la agenda interna.</p>
           </section>
           <section v-if="!periodoSinCopia" class="panel" aria-labelledby="titulo-resumen">
             <h2 id="titulo-resumen">Resumen del período</h2>
@@ -1289,6 +1409,17 @@ onMounted(() => {
                   <strong>{{ turno.cliente }}</strong>
                   <span v-if="turno.cliente_no_contactar" class="badge-no-contactar" title="El cliente solicitó no ser contactado">🚫 No contactar</span>
                   <p>{{ calendario.format(new Date(turno.inicio)) }} · {{ horarioVisible(turno) }} · {{ turno.servicio }}</p>
+
+                  <!-- Alerta de cabina / Ficha técnica rápida -->
+                  <div v-if="turno.cliente_observacion" class="alerta-cabina" title="Observación o indicación de sesión para esta persona">
+                    <span class="icono-alerta-cabina" aria-hidden="true">📋</span>
+                    <span><strong>Nota:</strong> {{ turno.cliente_observacion }}</span>
+                  </div>
+                  <!-- Última sesión previa -->
+                  <small v-if="turno.cliente_ultima_visita" class="visita-previa">
+                    🕒 Última visita: {{ turno.cliente_ultima_visita }}
+                  </small>
+
                   <small class="asistencia" :class="turno.asistencia">{{ estadosAsistencia[turno.asistencia] }}</small>
                 </div>
                 <div class="acciones">
@@ -1321,7 +1452,16 @@ onMounted(() => {
             <h2 id="titulo-asistencia">Registrar asistencia</h2>
           </div>
           <template v-if="turnoAsistencia">
-            <p>{{ turnoAsistencia.cliente }} · {{ horarioVisible(turnoAsistencia) }}</p>
+            <div class="tarjeta-turno-asistencia">
+              <p><strong>{{ turnoAsistencia.cliente }}</strong> · {{ horarioVisible(turnoAsistencia) }} · {{ turnoAsistencia.servicio }}</p>
+              <div v-if="turnoAsistencia.sena_importe_centavos != null || turnoAsistencia.sena_pagada" class="caja-asistencia-sena">
+                <span>💰 Seña: <strong>{{ turnoAsistencia.sena_pagada ? 'Abonada' : 'Pendiente' }}</strong><template v-if="turnoAsistencia.sena_importe_centavos"> ($ {{ importeVisible(turnoAsistencia.sena_importe_centavos) }})</template></span>
+              </div>
+              <div v-if="turnoAsistencia.cliente_observacion" class="alerta-cabina">
+                <span class="icono-alerta-cabina" aria-hidden="true">📋</span>
+                <span><strong>Nota de cabina:</strong> {{ turnoAsistencia.cliente_observacion }}</span>
+              </div>
+            </div>
             <p v-if="error" role="alert">{{ error }}</p>
             <form @submit.prevent="guardarAsistencia">
               <label>Estado
@@ -1848,7 +1988,175 @@ button:disabled { opacity: .55; }
 .acciones-modal-wa { display: flex; flex-direction: column; gap: .6rem; margin-top: .5rem; }
 .boton-forzar-wa { background: transparent; border: 1px solid #d45b4e; color: #8a2016; padding: .5rem .8rem; font-size: .85rem; border-radius: .45rem; cursor: pointer; transition: background .15s; }
 .boton-forzar-wa:hover { background: #fbe6e3; }
-.aviso-hoja-no-contactar { display: inline-block; font-size: .68rem; font-weight: 800; color: #8e1c13; background: #fae2dc; padding: .1rem .35rem; border-radius: .2rem; margin-top: .15rem; letter-spacing: .03em; }
+.fila-titulo-conmutador {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.conmutador-rapido-agenda {
+  display: inline-flex;
+  gap: .25rem;
+  background: #f0e9dc;
+  border: 1px solid #dcd2be;
+  padding: .2rem;
+  border-radius: 2rem;
+}
+.chip-vista {
+  border: 0;
+  border-radius: 1.5rem;
+  background: transparent;
+  color: #264a39;
+  padding: .3rem .75rem;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all .15s ease;
+}
+.chip-vista:hover {
+  background: #e4dac5;
+  color: #123023;
+}
+.chip-vista.activo {
+  background: #174334;
+  color: #fff9e7;
+  font-weight: 750;
+  box-shadow: 0 1px 3px rgba(0,0,0,.15);
+}
+
+.banner-estado-cabina {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .65rem 1rem;
+  border-radius: .65rem;
+  margin-block: .6rem .8rem;
+}
+.banner-estado-cabina--en_curso {
+  background: #edf7ef;
+  border: 1px solid #a3d9af;
+  color: #0e3d24;
+}
+.banner-estado-cabina--proximo {
+  background: #fdf6ea;
+  border: 1px solid #ebcf9b;
+  color: #4b3211;
+}
+.icono-cabina { font-size: 1.4rem; line-height: 1; flex-shrink: 0; }
+.info-cabina { display: flex; flex-direction: column; gap: .1rem; }
+.info-cabina strong { font-size: .92rem; }
+.info-cabina small { font-size: .8rem; opacity: .9; }
+.destacado-tiempo { font-weight: 700; text-decoration: underline; }
+
+.barra-filtros-jornada {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-block: .4rem .8rem;
+}
+.chip-filtro {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  border: 1px solid #ded6c5;
+  border-radius: 2rem;
+  background: #fffdf9;
+  color: #214d3a;
+  padding: .25rem .65rem;
+  font-size: .78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all .15s;
+}
+.chip-filtro:hover { background: #f4ecdf; }
+.chip-filtro.activo {
+  background: #174334;
+  border-color: #174334;
+  color: #fff9e7;
+}
+.chip-filtro--alerta {
+  color: #8c2a1e;
+  border-color: #f1c5be;
+}
+.chip-filtro--alerta.activo {
+  background: #9b281d;
+  border-color: #9b281d;
+  color: white;
+}
+.conteo-chip {
+  display: inline-block;
+  padding: .05rem .35rem;
+  border-radius: 1rem;
+  background: rgba(0,0,0,.08);
+  font-size: .72rem;
+}
+.chip-filtro.activo .conteo-chip {
+  background: rgba(255,255,255,.25);
+}
+.aviso-filtro-vacio {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .6rem .8rem;
+  background: #fbf5ea;
+  border: 1px solid #ecd8b8;
+  border-radius: .45rem;
+  color: #5d421a;
+  font-size: .85rem;
+}
+.boton-quitar-filtro {
+  font-size: .8rem;
+  padding: .25rem .5rem;
+}
+
+.alerta-cabina {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: .4rem;
+  padding: .3rem .6rem;
+  background: #fff3e0;
+  border-left: 3px solid #f57c00;
+  border-radius: .3rem;
+  color: #5d3600;
+  font-size: .82rem;
+  margin-block: .2rem;
+  line-height: 1.35;
+}
+.icono-alerta-cabina { font-size: .95rem; line-height: 1; flex-shrink: 0; }
+.visita-previa {
+  display: block;
+  color: #446654;
+  font-size: .78rem;
+  font-style: italic;
+  margin-top: .1rem;
+}
+.caja-asistencia-sena {
+  display: inline-block;
+  background: #eef7f0;
+  border: 1px solid #bce1c5;
+  border-radius: .35rem;
+  padding: .35rem .6rem;
+  font-size: .85rem;
+  color: #15452b;
+  margin-block: .35rem;
+}
+.solicitudes--compacto .cabecera-solicitudes-compacta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: .25rem;
+}
+.solicitudes--compacto h2 { margin: 0; font-size: 1.05rem; }
+.badge-solicitudes-cero {
+  font-size: .75rem;
+  font-weight: 700;
+  color: #63756a;
+  background: #e9e3d7;
+  padding: .15rem .45rem;
+  border-radius: .3rem;
+}
+.texto-solicitudes-vacio { font-size: .8rem; color: #6d7b73; margin: 0; }
+
 .boton-telefono-turno { color: #214d3a; font-weight: 600; text-decoration: none; }
 dialog { max-height: 88dvh; width: min(calc(100% - 1.5rem), 38rem); padding: 1.2rem; border: 1px solid #e4dac3; border-radius: .8rem; background: #fffaf1; color: #15372a; }
 dialog::backdrop { background: #071b13a8; }

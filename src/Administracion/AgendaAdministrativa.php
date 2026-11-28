@@ -73,6 +73,38 @@ final readonly class AgendaAdministrativa
         foreach ($clientesDatos as $cd) {
             $clientesMapa[$cd['id']] = $cd;
         }
+
+        $observacionesMapa = [];
+        $visitasMapa = [];
+        if (!empty($clienteIds)) {
+            $obs = $this->entidades->getConnection()->fetchAllAssociative(
+                "SELECT cliente_id::text, texto FROM (
+                    SELECT cliente_id, texto, ROW_NUMBER() OVER (PARTITION BY cliente_id ORDER BY id DESC) as rn
+                    FROM observaciones_clientes WHERE cliente_id::text IN (?)
+                ) sub WHERE rn = 1",
+                [$clienteIds],
+                [ArrayParameterType::STRING],
+            );
+            foreach ($obs as $o) {
+                $observacionesMapa[$o['cliente_id']] = $o['texto'];
+            }
+
+            $vis = $this->entidades->getConnection()->fetchAllAssociative(
+                "SELECT cliente_id::text, servicio_nombre, to_char(inicio AT TIME ZONE 'America/Argentina/Mendoza', 'DD/MM/YYYY') as fecha
+                 FROM (
+                    SELECT cliente_id, servicio_nombre, inicio,
+                           ROW_NUMBER() OVER (PARTITION BY cliente_id ORDER BY inicio DESC) as rn
+                    FROM turnos_administrativos
+                    WHERE cliente_id::text IN (:ids) AND cancelado_en IS NULL AND asistencia = 'atendido' AND inicio < :ahora
+                 ) sub WHERE rn = 1",
+                ['ids' => $clienteIds, 'ahora' => (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format(DATE_ATOM)],
+                ['ids' => ArrayParameterType::STRING, 'ahora' => ParameterType::STRING],
+            );
+            foreach ($vis as $v) {
+                $visitasMapa[$v['cliente_id']] = $v['fecha'].' · '.$v['servicio_nombre'];
+            }
+        }
+
         $turnos = [];
         foreach ($filas as $fila) {
             $equipo = $equipos[$fila['id']]['ids'] ?? [];
@@ -83,6 +115,8 @@ final readonly class AgendaAdministrativa
                 'id' => (string) $fila['id'], 'servicio' => $fila['servicio'], 'cliente' => $fila['cliente'], 'cliente_id' => $clienteIdStr,
                 'cliente_telefono' => $clienteInfo['telefono'] ?? null,
                 'cliente_no_contactar' => (bool) ($clienteInfo['no_contactar'] ?? false),
+                'cliente_observacion' => $clienteIdStr !== null ? ($observacionesMapa[$clienteIdStr] ?? null) : null,
+                'cliente_ultima_visita' => $clienteIdStr !== null ? ($visitasMapa[$clienteIdStr] ?? null) : null,
                 'inicio' => $fila['inicio']->format(DATE_ATOM), 'fin' => $fila['fin']->format(DATE_ATOM),
                 'revision' => $fila['revision'], 'asistencia' => $fila['asistencia'], 'servicio_id' => self::texto($fila['servicio_id']),
                 'espacio_id' => (string) $fila['espacio_id'], 'espacio' => $fila['espacio'], 'equipo' => $equipo,
@@ -213,9 +247,44 @@ final readonly class AgendaAdministrativa
             LIMIT 51
             SQL, $parametros);
 
-        return ['turnos' => array_map(static function (array $turno): array {
+        $clienteIds = array_values(array_filter(array_unique(array_column($turnos, 'cliente_id'))));
+        $observacionesMapa = [];
+        $visitasMapa = [];
+        if (!empty($clienteIds)) {
+            $obs = $this->entidades->getConnection()->fetchAllAssociative(
+                "SELECT cliente_id::text, texto FROM (
+                    SELECT cliente_id, texto, ROW_NUMBER() OVER (PARTITION BY cliente_id ORDER BY id DESC) as rn
+                    FROM observaciones_clientes WHERE cliente_id::text IN (?)
+                ) sub WHERE rn = 1",
+                [$clienteIds],
+                [ArrayParameterType::STRING],
+            );
+            foreach ($obs as $o) {
+                $observacionesMapa[$o['cliente_id']] = $o['texto'];
+            }
+
+            $vis = $this->entidades->getConnection()->fetchAllAssociative(
+                "SELECT cliente_id::text, servicio_nombre, to_char(inicio AT TIME ZONE 'America/Argentina/Mendoza', 'DD/MM/YYYY') as fecha
+                 FROM (
+                    SELECT cliente_id, servicio_nombre, inicio,
+                           ROW_NUMBER() OVER (PARTITION BY cliente_id ORDER BY inicio DESC) as rn
+                    FROM turnos_administrativos
+                    WHERE cliente_id::text IN (:ids) AND cancelado_en IS NULL AND asistencia = 'atendido' AND inicio < :ahora
+                 ) sub WHERE rn = 1",
+                ['ids' => $clienteIds, 'ahora' => (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format(DATE_ATOM)],
+                ['ids' => ArrayParameterType::STRING, 'ahora' => ParameterType::STRING],
+            );
+            foreach ($vis as $v) {
+                $visitasMapa[$v['cliente_id']] = $v['fecha'].' · '.$v['servicio_nombre'];
+            }
+        }
+
+        return ['turnos' => array_map(static function (array $turno) use ($observacionesMapa, $visitasMapa): array {
             $turno['inicio'] = (new DateTimeImmutable($turno['inicio']))->format(DATE_ATOM);
             $turno['fin'] = (new DateTimeImmutable($turno['fin']))->format(DATE_ATOM);
+            $cid = $turno['cliente_id'];
+            $turno['cliente_observacion'] = $cid !== null ? ($observacionesMapa[$cid] ?? null) : null;
+            $turno['cliente_ultima_visita'] = $cid !== null ? ($visitasMapa[$cid] ?? null) : null;
 
             return $turno;
         }, array_slice($turnos, 0, 50)), 'hay_mas' => count($turnos) > 50];
