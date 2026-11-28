@@ -107,3 +107,12 @@
 
 - Preferencia de privacidad del cliente «No contactar»: campo booleano `no_contactar` en la tabla `clientes` (migración `Version20261128000200`). Permite registrar la voluntad explícita del cliente de no recibir mensajes ni llamadas. Se visibiliza de forma destacada con insignias rojas (`🚫 No contactar`) en la grilla diaria, en la búsqueda de turnos, en el listado y detalle de fichas de clientes y en la «Hoja del día» impresa para gabinete. Para evitar envíos por error o descuidos, el enlace de WhatsApp no se abre inmediatamente si el cliente tiene esta restricción activa; en su lugar, se despliega un diálogo modal de confirmación consciente con advertencia en rojo, donde el botón predeterminado enfocado es «Cancelar (No contactar)» y se requiere una acción deliberada («Sí, abrir WhatsApp de todos modos») para abrir la conversación.
 
+- Optimizaciones de agilidad y calidez en la agenda operativa:
+  1. *Conmutador rápido de vista (1 solo toque):* selector directo en la cabecera de la agenda (`[ General ]`, `[ Mi agenda ]`, `[ Profesional ]`) que permite a las administradoras alternar vistas instantáneamente sin abrir el menú de usuario.
+  2. *Status de cabina en tiempo real:* banner dinámico en el encabezado del día que informa de un vistazo si hay una sesión en curso (`🌿 En sesión: [Cliente] · [Servicio] (quedan X min)`) o el próximo turno programado (`⏳ Próximo turno en X min`).
+  3. *Filtros rápidos de jornada:* chips de acceso inmediato sobre la grilla diaria (`Todos`, `Por atender`, `Atendidos`, `Seña pendiente`) con conteo en vivo de turnos.
+  4. *Alertas de cabina y notas de sesión:* visualización destacada de la última observación registrada en la ficha del cliente directamente en la tarjeta del turno (`📋 Nota: ...`) y en el modal de asistencia, permitiendo a las terapeutas conocer particularidades o cuidados de salud antes de iniciar el masaje.
+  5. *Historial de última visita:* indicación de la fecha y servicio anterior del cliente (`🕒 Última visita: ...`) en la agenda y en la búsqueda de turnos.
+  6. *Defaults inteligentes al crear turno:* preselección automática de duración típica de 60 minutos, sala activa y profesional en vista o del usuario logueado.
+
+
