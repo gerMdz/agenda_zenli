@@ -1726,76 +1726,78 @@ onMounted(() => {
               </div>
             </div>
 
-            <table class="tabla-hoja-agenda">
-              <thead>
-                <tr>
-                  <th class="col-hora">Horario</th>
-                  <th class="col-cliente">Cliente</th>
-                  <th class="col-telefono">Teléfono</th>
-                  <th class="col-servicio">Tratamiento / Servicio</th>
-                  <th class="col-espacio">Espacio</th>
-                  <th class="col-profesional">Profesional</th>
-                  <th class="col-sena">Seña</th>
-                  <th class="col-asistencia">Asistencia</th>
-                  <th class="col-notas">Observaciones de sesión</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-if="!turnosDia.length">
-                  <td colspan="9" class="sin-turnos-hoja">No hay turnos registrados para esta fecha.</td>
-                </tr>
-                <tr v-for="item in turnosDia" :key="item.id" :class="{ 'fila-bloqueo': item.bloqueado, 'fila-preparacion': item.esPreparacion }">
-                  <td class="col-hora celda-hora">
-                    <strong>{{ horarioVisible(item) }}</strong>
-                  </td>
-                  <template v-if="item.bloqueado">
-                    <td colspan="8" class="celda-bloqueo-texto">
-                      ⛔ Horario no disponible · {{ item.profesionales }}
+            <div class="contenedor-tabla-hoja">
+              <table class="tabla-hoja-agenda">
+                <thead>
+                  <tr>
+                    <th class="col-hora">Horario</th>
+                    <th class="col-cliente">Cliente</th>
+                    <th class="col-telefono">Teléfono</th>
+                    <th class="col-servicio">Tratamiento / Servicio</th>
+                    <th class="col-espacio">Espacio</th>
+                    <th class="col-profesional">Profesional</th>
+                    <th class="col-sena">Seña</th>
+                    <th class="col-asistencia">Asistencia</th>
+                    <th class="col-notas">Observaciones de sesión</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="!turnosDia.length">
+                    <td colspan="9" class="sin-turnos-hoja">No hay turnos registrados para esta fecha.</td>
+                  </tr>
+                  <tr v-for="item in turnosDia" :key="item.id" :class="{ 'fila-bloqueo': item.bloqueado, 'fila-preparacion': item.esPreparacion }">
+                    <td class="col-hora celda-hora">
+                      <strong>{{ horarioVisible(item) }}</strong>
                     </td>
-                  </template>
-                  <template v-else-if="item.esPreparacion">
-                    <td colspan="8" class="celda-preparacion-texto">
-                      🧴 Preparación de espacio: {{ item.espacio }}
-                    </td>
-                  </template>
-                  <template v-else>
-                    <td class="col-cliente">
-                      <strong>{{ item.cliente }}</strong>
-                      <div v-if="item.cliente_no_contactar" class="aviso-hoja-no-contactar">🚫 NO CONTACTAR</div>
-                    </td>
-                    <td class="col-telefono">
-                      {{ item.cliente_telefono || '—' }}
-                    </td>
-                    <td class="col-servicio">
-                      {{ item.servicio }}
-                      <small class="minutos-duracion">({{ item.duracion }} min)</small>
-                    </td>
-                    <td class="col-espacio">
-                      {{ item.espacio }}
-                    </td>
-                    <td class="col-profesional">
-                      {{ item.profesionales }}
-                    </td>
-                    <td class="col-sena">
-                      <span v-if="item.sena_pagada" class="sena-si">
-                        ✓ Pagada<template v-if="item.sena_importe_centavos"> ${{ importeVisible(item.sena_importe_centavos) }}</template>
-                      </span>
-                      <span v-else class="sena-no">
-                        [ ] Pendiente<template v-if="item.sena_importe_centavos"> ${{ importeVisible(item.sena_importe_centavos) }}</template>
-                      </span>
-                    </td>
-                    <td class="col-asistencia">
-                      <span v-if="item.asistencia" class="asistencia-impresa">{{ estadosAsistencia[item.asistencia] }}</span>
-                      <span v-else class="casilleros-asistencia">[ ] Asistió &nbsp; [ ] Ausente</span>
-                    </td>
-                    <td class="col-notas celda-renglones">
-                      <div class="linea-punteada"></div>
-                      <div class="linea-punteada"></div>
-                    </td>
-                  </template>
-                </tr>
-              </tbody>
-            </table>
+                    <template v-if="item.bloqueado">
+                      <td colspan="8" class="celda-bloqueo-texto">
+                        ⛔ Horario no disponible · {{ item.profesionales }}
+                      </td>
+                    </template>
+                    <template v-else-if="item.esPreparacion">
+                      <td colspan="8" class="celda-preparacion-texto">
+                        🧴 Preparación de espacio: {{ item.espacio }}
+                      </td>
+                    </template>
+                    <template v-else>
+                      <td class="col-cliente">
+                        <strong>{{ item.cliente }}</strong>
+                        <div v-if="item.cliente_no_contactar" class="aviso-hoja-no-contactar">🚫 NO CONTACTAR</div>
+                      </td>
+                      <td class="col-telefono">
+                        {{ item.cliente_telefono || '—' }}
+                      </td>
+                      <td class="col-servicio">
+                        {{ item.servicio }}
+                        <small class="minutos-duracion">({{ item.duracion }} min)</small>
+                      </td>
+                      <td class="col-espacio">
+                        {{ item.espacio }}
+                      </td>
+                      <td class="col-profesional">
+                        {{ item.profesionales }}
+                      </td>
+                      <td class="col-sena">
+                        <span v-if="item.sena_pagada" class="sena-si">
+                          ✓ Pagada<template v-if="item.sena_importe_centavos"> ${{ importeVisible(item.sena_importe_centavos) }}</template>
+                        </span>
+                        <span v-else class="sena-no">
+                          [ ] Pendiente<template v-if="item.sena_importe_centavos"> ${{ importeVisible(item.sena_importe_centavos) }}</template>
+                        </span>
+                      </td>
+                      <td class="col-asistencia">
+                        <span v-if="item.asistencia" class="asistencia-impresa">{{ estadosAsistencia[item.asistencia] }}</span>
+                        <span v-else class="casilleros-asistencia">[ ] Asistió &nbsp; [ ] Ausente</span>
+                      </td>
+                      <td class="col-notas celda-renglones">
+                        <div class="linea-punteada"></div>
+                        <div class="linea-punteada"></div>
+                      </td>
+                    </template>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
 
             <footer class="pie-hoja-agenda">
               <div class="bloque-anotaciones">
@@ -1810,7 +1812,7 @@ onMounted(() => {
                   <span>[ ] Gabinetes e insumos listos</span>
                 </div>
                 <div class="firma-responsable">
-                  <span>Firma responsable de turno: ____________________________________</span>
+                  <span>Generado por: <strong>{{ identidad }}</strong></span>
                 </div>
               </div>
             </footer>
@@ -2282,11 +2284,21 @@ dialog form { margin-top: .7rem; }
 .meta-valor { color: #15372a; }
 .meta-feriado { color: #8e4420; font-weight: 700; }
 
+.contenedor-tabla-hoja {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-bottom: 1.2rem;
+  border-radius: .4rem;
+  border: 1px solid #ddd1ba;
+}
+
 .tabla-hoja-agenda {
   width: 100%;
+  min-width: 48rem;
   border-collapse: collapse;
   font-size: .83rem;
-  margin-bottom: 1.2rem;
+  margin-bottom: 0;
 }
 .tabla-hoja-agenda th {
   background: #15372a;
@@ -2379,6 +2391,13 @@ dialog form { margin-top: .7rem; }
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
+  }
+  .contenedor-tabla-hoja {
+    overflow: visible !important;
+    border: none !important;
+  }
+  .tabla-hoja-agenda {
+    min-width: 0 !important;
   }
   .no-imprimir {
     display: none !important;
