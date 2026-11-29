@@ -19,3 +19,7 @@ Objetivo. Preparar el Docker local para registrar una clave de acceso desde Chro
   4. Ingreso mediante **Passkey** («Ingresar con clave de acceso») resolviendo el desafío WebAuthn con el autenticador virtual y abriendo la agenda `/admin/agenda`.
   5. Revocación de la clave de acceso con auditoría en `eventos_acceso` (`PASSKEY_CREADA` y `PASSKEY_REVOCADA`).
 
+
+### Anotaciones Germdz
+- Sacar la parte de responsable.
+
