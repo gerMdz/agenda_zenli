@@ -66,14 +66,14 @@ defineExpose({ abrir, cerrar })
 
 <template>
   <dialog ref="dialogo" aria-labelledby="titulo-claves-acceso" @close="cerrar" @cancel="ocupado && $event.preventDefault()">
-    <h2 id="titulo-claves-acceso">Claves de acceso</h2>
-    <p>Usá la huella, el rostro o el PIN de tu dispositivo para iniciar sesión.</p>
+    <h2 id="titulo-claves-acceso">Ingreso con huella, rostro o PIN</h2>
+    <p>Usá los datos de tu teléfono o equipo (huella digital, Face ID o PIN de pantalla) para iniciar sesión sin escribir tu contraseña.</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="aviso" role="status">{{ aviso }}</p>
     <ul v-if="claves.length">
       <li v-for="item in claves" :key="item.id">
-        <div><strong>Registrada el {{ fechaVisible(item.creada_en) }}</strong><br><small>{{ item.ultimo_uso ? 'Último ingreso: ' + fechaVisible(item.ultimo_uso) : 'Todavía sin ingresos' }}</small></div>
-        <button v-if="claveParaQuitar !== item.id" type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="claveParaQuitar = item.id">Quitar clave</button>
+        <div><strong>Dispositivo registrado el {{ fechaVisible(item.creada_en) }}</strong><br><small>{{ item.ultimo_uso ? 'Último ingreso: ' + fechaVisible(item.ultimo_uso) : 'Todavía sin ingresos' }}</small></div>
+        <button v-if="claveParaQuitar !== item.id" type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="claveParaQuitar = item.id">Quitar acceso</button>
         <div v-else class="acciones-formulario">
           <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="claveParaQuitar = null">Cancelar</button>
           <button type="button" class="boton-formulario boton-formulario--guardar" :disabled="ocupado" @click="quitar">Confirmar retiro</button>
@@ -84,10 +84,10 @@ defineExpose({ abrir, cerrar })
       <label>Contraseña de Zenli
         <input v-model="clave" type="password" autocomplete="current-password" maxlength="128" required :disabled="ocupado">
       </label>
-      <p>Confirmala una vez para registrar una clave de acceso.</p>
+      <p>Confirmala una vez para habilitar el ingreso rápido en este dispositivo.</p>
       <div class="acciones-formulario">
         <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="cerrar">Cerrar</button>
-        <button type="submit" class="boton-formulario boton-formulario--guardar" :disabled="ocupado">Registrar clave de acceso</button>
+        <button type="submit" class="boton-formulario boton-formulario--guardar" :disabled="ocupado">Habilitar en este dispositivo</button>
       </div>
     </form>
   </dialog>

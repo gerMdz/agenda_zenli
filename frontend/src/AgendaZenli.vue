@@ -1339,7 +1339,7 @@ onMounted(() => {
           <button v-else type="button" @click="desactivarDemo">✕ Salir del modo demo</button>
           <button v-if="copia" type="button" :disabled="ocupado" @click="confirmarBorradoCopia">Borrar caché de agenda</button>
           <button v-else-if="!sinConexion" type="button" :disabled="ocupado" @click="ejecutar(prepararCopia)">Descargar copia de la agenda</button>
-          <button v-if="admiteClavesAcceso && !sinConexion" type="button" :disabled="ocupado" @click="gestionarClavesAcceso">Claves de acceso</button>
+          <button v-if="admiteClavesAcceso && !sinConexion" type="button" :disabled="ocupado" @click="gestionarClavesAcceso">Huella o PIN del dispositivo</button>
           <button type="button" :disabled="ocupado || sinConexion" @click="salir">Cerrar sesión</button>
         </div>
       </details>

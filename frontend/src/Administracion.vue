@@ -854,7 +854,7 @@ onBeforeUnmount(() => {
           <input id="clave" v-model="clave" type="password" autocomplete="current-password" required>
           <button :disabled="ocupado || !csrf">Ingresar</button>
         </form>
-        <button v-if="admiteClavesAcceso" type="button" class="secundario acceso-passkey" :disabled="ocupado || !csrf" @click="ingresarConClaveAcceso">Ingresar con clave de acceso</button>
+        <button v-if="admiteClavesAcceso" type="button" class="secundario acceso-passkey" :disabled="ocupado || !csrf" @click="ingresarConClaveAcceso" title="Iniciá sesión usando la huella, rostro o PIN configurado en tu teléfono o equipo">Ingresar con datos de tu teléfono o equipo (huella, rostro o PIN)</button>
       </section>
 
       <div v-if="usuario?.admin" class="paneles">
