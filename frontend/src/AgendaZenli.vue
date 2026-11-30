@@ -15,6 +15,46 @@ import {
 import { agendaInstalada, solicitarInstalacionAgenda } from './instalacionAgenda.js'
 import { enlaceWhatsApp } from './formatoWhatsApp.js'
 import lotoUrl from './image/loto.svg?no-inline'
+import { generarDatosDemo, buscarTurnosDemo } from './demoAgenda.js'
+
+const modoDemo = ref(false)
+const datosRealesRespaldo = ref(null)
+
+function activarDemo() {
+  if (menuPerfil.value?.open) menuPerfil.value.open = false
+  modoDemo.value = true
+  if (datos.value && !datosRealesRespaldo.value) {
+    datosRealesRespaldo.value = datos.value
+  }
+  const url = new URL(window.location.href)
+  url.searchParams.set('demo', '1')
+  window.history.replaceState({}, '', url.toString())
+  cargarDiaDemo()
+  cargarHorarioEnVista()
+  aviso.value = 'Modo demo activado con datos de muestra.'
+}
+
+function desactivarDemo() {
+  modoDemo.value = false
+  const url = new URL(window.location.href)
+  url.searchParams.delete('demo')
+  window.history.replaceState({}, '', url.toString())
+  if (datosRealesRespaldo.value) {
+    datos.value = datosRealesRespaldo.value
+    datosRealesRespaldo.value = null
+    cargarHorarioEnVista()
+  } else {
+    void ejecutar(cargarDia)
+  }
+  aviso.value = 'Saliste del modo demo. Estás en la agenda real.'
+}
+
+function cargarDiaDemo() {
+  datos.value = generarDatosDemo(fecha.value, usuario.value)
+  if (datos.value.espacios.length === 1) espacio.value = datos.value.espacios[0].id
+  if (datos.value.servicios.length === 1) servicio.value = datos.value.servicios[0].id
+  if (!usuario.value?.admin && !editando.value) equipo.value = [usuario.value?.profesional_id]
+}
 
 const seccionAgenda = ref('agenda')
 const fichaId = ref(null)
@@ -106,6 +146,10 @@ function cerrarBusqueda() {
 }
 
 function buscarTurnos() {
+  if (modoDemo.value) {
+    resultadosTurnos.value = buscarTurnosDemo(datos.value?.turnos || [], nombreBuscado.value)
+    return
+  }
   return ejecutar(async () => {
     resultadosTurnos.value = null
     resultadosTurnos.value = await api('/api/admin/agenda/turnos/buscar', 'POST', { nombre: nombreBuscado.value })
@@ -143,6 +187,18 @@ async function abrirAsistencia(turno) {
 }
 
 function guardarAsistencia() {
+  if (modoDemo.value) {
+    const turno = turnoAsistencia.value
+    if (turno && datos.value?.turnos) {
+      const idx = datos.value.turnos.findIndex(t => t.id === turno.id)
+      if (idx !== -1) {
+        datos.value.turnos[idx] = { ...datos.value.turnos[idx], asistencia: asistenciaNueva.value }
+      }
+    }
+    dialogoAsistencia.value.close()
+    aviso.value = 'Asistencia actualizada (modo demo).'
+    return
+  }
   return ejecutar(async () => {
     const turno = turnoAsistencia.value
     await api(`/api/admin/agenda/turnos/${turno.id}/asistencia`, 'PUT', {
@@ -253,6 +309,17 @@ const tituloAgenda = computed(() => {
 async function cargarHorarioEnVista() {
   const perfil = perfilEnVista.value
   horarioHabitual.value = null
+  if (modoDemo.value) {
+    if (perfil) {
+      horarioHabitual.value = {
+        franjas: [1, 2, 3, 4, 5].map(dia_semana => ({
+          dia_semana, hora_inicio: '09:00:00', hora_fin: '20:00:00', vigente_desde: '2026-01-01', vigente_hasta: '2026-12-31',
+        })).concat([{ dia_semana: 6, hora_inicio: '09:00:00', hora_fin: '14:00:00', vigente_desde: '2026-01-01', vigente_hasta: '2026-12-31' }]),
+        excepciones: [],
+      }
+    }
+    return
+  }
   if (sinConexion.value) {
     if (perfil === usuario.value?.profesional_id) horarioHabitual.value = copia.value?.horario ?? null
     return
@@ -469,6 +536,15 @@ const fechaFormateadaHoja = computed(() => {
 function alternarFeriado() {
   const dia = fecha.value
   const activo = !feriadoSeleccionado.value
+  if (modoDemo.value) {
+    if (activo) {
+      if (!datos.value.feriados.includes(dia)) datos.value.feriados.push(dia)
+    } else {
+      datos.value.feriados = datos.value.feriados.filter(f => f !== dia)
+    }
+    aviso.value = activo ? 'Feriado marcado para todo el centro (modo demo).' : 'Feriado quitado del calendario (modo demo).'
+    return
+  }
   return ejecutar(async () => {
     await api(`/api/admin/agenda/feriados/${dia}`, 'PUT', { activo })
     await cargarDia()
@@ -534,6 +610,18 @@ const fichasCoincidentes = ref(null)
 const nuevaFichaTurno = ref(null)
 
 function buscarFichaParaTurno() {
+  if (modoDemo.value) {
+    const term = cliente.value.trim().toLowerCase()
+    const fichas = [
+      { id: 'demo-c-1', nombre: 'Camila Morales', telefono: '+5492615112233' },
+      { id: 'demo-c-2', nombre: 'Valentina Castro', telefono: '+5492615779911' },
+      { id: 'demo-c-3', nombre: 'Martín Benítez', telefono: '+5492616224455' },
+      { id: 'demo-c-4', nombre: 'Sofía Rossi', telefono: '+5492614338899' },
+      { id: 'demo-c-5', nombre: 'Lucas Gómez', telefono: '+5492617441122' },
+    ]
+    fichasCoincidentes.value = term ? fichas.filter(f => f.nombre.toLowerCase().includes(term)) : []
+    return
+  }
   return ejecutar(async () => {
     fichasCoincidentes.value = await api('/api/admin/agenda/clientes/buscar', 'POST', { nombre: cliente.value })
   })
@@ -781,6 +869,10 @@ async function cargarEnLinea() {
     await sincronizarAltas()
     await Promise.all([cargarDia(), cargarHorarioEnVista(), api('/api/admin/agenda/mensajes').then(contenido => { bandeja.value = contenido })])
     await prepararCopia()
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('demo') === '1' || window.location.hash === '#demo') {
+      activarDemo()
+    }
   } catch (fallo) {
     if (!fallo.red) throw fallo
     await mostrarCopia()
@@ -850,6 +942,10 @@ async function ejecutar(accion) {
 }
 
 async function cargarDia() {
+  if (modoDemo.value) {
+    cargarDiaDemo()
+    return
+  }
   const { inicio, fin } = periodo.value
   if (sinConexion.value) {
     datos.value = copia.value?.agenda ?? null
@@ -883,6 +979,15 @@ function abrirDisponibilidad() {
 
 function consultarDisponibilidad() {
   disponibilidad.value = null
+  if (modoDemo.value) {
+    disponibilidad.value = {
+      huecos: [
+        { inicio: `${fechaDisponibilidad.value}T12:00:00-03:00`, fin: `${fechaDisponibilidad.value}T13:00:00-03:00` },
+        { inicio: `${fechaDisponibilidad.value}T16:30:00-03:00`, fin: `${fechaDisponibilidad.value}T17:00:00-03:00` },
+      ],
+    }
+    return
+  }
   return ejecutar(async () => {
     const filtros = new URLSearchParams({ fecha: fechaDisponibilidad.value })
     if (usuario.value.admin) filtros.set('profesional', profesionalDisponibilidad.value)
@@ -906,6 +1011,27 @@ function abrirNuevoBloqueo() {
 }
 
 function guardarBloqueo() {
+  if (modoDemo.value) {
+    const { profesional, ...bloqueo } = bloqueoNuevo.value
+    const profObj = datos.value?.profesionales.find(p => p.id === profesional)
+    const inicioInstante = bloqueo.todo_el_dia ? `${bloqueo.fecha}T08:00:00-03:00` : `${bloqueo.fecha}T${bloqueo.hora_inicio}:00-03:00`
+    const finInstante = bloqueo.todo_el_dia ? `${bloqueo.fecha}T21:00:00-03:00` : `${bloqueo.fecha}T${bloqueo.hora_fin}:00-03:00`
+    datos.value.turnos.push({
+      id: `demo-bloqueo-${Date.now()}`,
+      bloqueado: true,
+      profesional_id: profesional,
+      profesionales: profObj?.nombre || 'Profesional',
+      inicio: inicioInstante,
+      fin: finInstante,
+      duracion: 60,
+      todo_el_dia: bloqueo.todo_el_dia,
+      editable: false,
+    })
+    fecha.value = bloqueo.fecha
+    dialogoBloqueo.value.close()
+    aviso.value = 'Horario no disponible guardado (modo demo).'
+    return
+  }
   return ejecutar(async () => {
     const { profesional, ...bloqueo } = bloqueoNuevo.value
     await api(`/api/admin/agenda/profesionales/${profesional}/bloqueos`, 'POST', bloqueo)
@@ -957,6 +1083,54 @@ function limpiarTurno() {
 }
 
 function guardarTurno() {
+  if (modoDemo.value) {
+    const anterior = editando.value
+    const id = anterior?.id || `demo-nuevo-${Date.now()}`
+    const servObj = datos.value?.servicios.find(s => s.id === servicio.value)
+    const espObj = datos.value?.espacios.find(e => e.id === espacio.value)
+    const profNombres = equipo.value.map(pId => datos.value?.profesionales.find(p => p.id === pId)?.nombre || '').filter(Boolean).join(', ')
+    const duracionMin = Number(duracion.value) || 60
+    const inicioInstante = `${fechaTurno.value}T${hora.value}:00-03:00`
+    const finInstante = new Date(new Date(inicioInstante).getTime() + duracionMin * 60000).toISOString()
+
+    const turnoGuardado = {
+      id,
+      cliente: cliente.value.trim() || 'Cliente Demo',
+      cliente_id: clienteVinculado.value || `demo-c-${id}`,
+      cliente_telefono: '+5492615000000',
+      cliente_no_contactar: false,
+      cliente_observacion: 'Turno cargado durante sesión de demostración.',
+      cliente_ultima_visita: 'Primera visita registrada',
+      servicio: servObj?.nombre || 'Servicio',
+      servicio_id: servicio.value,
+      espacio: espObj?.nombre || 'Sala principal',
+      espacio_id: espacio.value,
+      equipo: [...equipo.value],
+      profesionales: profNombres,
+      profesionales_requeridos: equipo.value.length,
+      inicio: inicioInstante,
+      fin: finInstante,
+      duracion: duracionMin,
+      asistencia: anterior?.asistencia || 'programado',
+      sena_pagada: senaPagada.value,
+      sena_importe_centavos: importeEnCentavos(senaImporte.value),
+      editable: true,
+      revision: (anterior?.revision || 1) + 1,
+    }
+
+    if (anterior) {
+      const idx = datos.value.turnos.findIndex(t => t.id === anterior.id)
+      if (idx !== -1) datos.value.turnos[idx] = turnoGuardado
+    } else {
+      datos.value.turnos.push(turnoGuardado)
+    }
+
+    fecha.value = fechaTurno.value
+    dialogo.value.close()
+    limpiarTurno()
+    aviso.value = anterior ? 'Turno demo actualizado.' : 'Turno demo guardado en memoria.'
+    return
+  }
   return ejecutar(async () => {
     const anterior = editando.value
     const turno = {
@@ -1007,6 +1181,14 @@ function guardarTurno() {
 
 function cancelarTurno(turno) {
   if (!window.confirm('¿Cancelar este turno y liberar sus horarios?')) return
+  if (modoDemo.value) {
+    if (datos.value?.turnos) {
+      datos.value.turnos = datos.value.turnos.filter(t => t.id !== turno.id)
+    }
+    if (editando.value?.id === turno.id) limpiarTurno()
+    aviso.value = 'Turno demo cancelado (en memoria).'
+    return
+  }
   return ejecutar(async () => {
     await api(`/api/admin/agenda/turnos/${turno.id}`, 'DELETE', { revision: Number(turno.revision) })
     if (editando.value?.id === turno.id) limpiarTurno()
@@ -1030,6 +1212,19 @@ function editarPreparacion(item) {
 }
 
 function guardarPreparacion() {
+  if (modoDemo.value) {
+    const item = preparacionEditada.value
+    if (item && datos.value?.preparaciones) {
+      const p = datos.value.preparaciones.find(x => x.id === item.preparacionId)
+      if (p) {
+        p.inicio = inicioPreparacion.value
+        p.fin = finPreparacion.value
+      }
+    }
+    dialogoPreparacion.value.close()
+    aviso.value = 'Preparación actualizada (modo demo).'
+    return
+  }
   return ejecutar(async () => {
     const item = preparacionEditada.value
     await api(`/api/admin/agenda/preparaciones/${item.preparacionId}`, 'PUT', {
@@ -1043,6 +1238,13 @@ function guardarPreparacion() {
 
 function eliminarPreparacion(item) {
   if (!window.confirm('¿Eliminar esta preparación del espacio?')) return
+  if (modoDemo.value) {
+    if (datos.value?.preparaciones) {
+      datos.value.preparaciones = datos.value.preparaciones.filter(x => x.id !== item.preparacionId)
+    }
+    aviso.value = 'Preparación eliminada (modo demo).'
+    return
+  }
   return ejecutar(async () => {
     await api(`/api/admin/agenda/preparaciones/${item.preparacionId}`, 'DELETE', { revision: Number(item.revision) })
     await cargarDia()
@@ -1133,6 +1335,8 @@ onMounted(() => {
               {{ persona.id === usuario.profesional_id ? `Mi agenda · ${persona.nombre}` : persona.nombre }}
             </button>
           </div>
+          <button v-if="!modoDemo" type="button" :disabled="ocupado" @click="activarDemo">✨ Ver demo interactiva</button>
+          <button v-else type="button" @click="desactivarDemo">✕ Salir del modo demo</button>
           <button v-if="copia" type="button" :disabled="ocupado" @click="confirmarBorradoCopia">Borrar caché de agenda</button>
           <button v-else-if="!sinConexion" type="button" :disabled="ocupado" @click="ejecutar(prepararCopia)">Descargar copia de la agenda</button>
           <button v-if="admiteClavesAcceso && !sinConexion" type="button" :disabled="ocupado" @click="gestionarClavesAcceso">Claves de acceso</button>
@@ -1143,6 +1347,16 @@ onMounted(() => {
     <ClavesAccesoAgenda v-if="usuario && !sinConexion && admiteClavesAcceso" ref="clavesAccesoAgenda" :api="api" />
     <LayoutAdministracion :usuario="usuario" :seccion="seccionAgenda" :solo-agenda="sinConexion">
     <main id="turnos">
+      <aside v-if="modoDemo" class="banner-modo-demo" role="region" aria-label="Modo demo activo">
+        <div class="caja-banner-demo">
+          <span class="icono-banner-demo" aria-hidden="true">✨</span>
+          <div class="texto-banner-demo">
+            <strong>MODO DEMO INTERACTIVO</strong>
+            <small>Estás interactuando con datos de muestra en memoria. Probá turnos, WhatsApp con "no contactar" y la hoja del día sin tocar reservas reales.</small>
+          </div>
+        </div>
+        <button type="button" class="boton-salir-demo" @click="desactivarDemo">Salir de la demo ✕</button>
+      </aside>
       <section v-if="sinConexion" class="panel" aria-label="Conexión">
         <strong>Sin conexión</strong>
         <p v-if="copia">Última actualización: {{ calendario.format(copia.instante) }} · {{ reloj.format(copia.instante) }} · Período descargado: {{ rangoCopia }}.</p>
@@ -1196,6 +1410,8 @@ onMounted(() => {
             <button type="button" class="nuevo-turno" :disabled="ocupado" @click="abrirNuevoTurno"><span aria-hidden="true">＋</span> Nuevo turno</button>
             <button v-if="!sinConexion" type="button" class="secundario" :disabled="ocupado" @click="abrirBusqueda">Buscar turnos</button>
             <button type="button" class="secundario boton-hoja-dia-rapida" :disabled="ocupado" @click="abrirHojaDelDia">📋 Hoja del día</button>
+            <button v-if="!modoDemo" type="button" class="secundario boton-demo-rapida" :disabled="ocupado" @click="activarDemo">✨ Ver demo</button>
+            <button v-else type="button" class="boton-salir-demo-rapida" @click="desactivarDemo">✕ Salir de demo</button>
             <button v-if="usuario.admin && !sinConexion" type="button" class="secundario" :disabled="ocupado || !datos.profesionales.length" @click="abrirNuevoBloqueo">Agregar horario no disponible</button>
             <button v-if="!sinConexion" type="button" class="secundario" :disabled="ocupado || !datos.profesionales.length" @click="abrirDisponibilidad">
               {{ !usuario.admin || (perfilEnVista && perfilEnVista === usuario.profesional_id) ? 'Ver mi disponibilidad' : 'Ver disponibilidad' }}
@@ -2413,5 +2629,89 @@ dialog form { margin-top: .7rem; }
 }
 @media (max-width: 42rem) {
   .turnos li { grid-template-columns: 1fr; }
+}
+
+/* Modo Demo Interactivo */
+.banner-modo-demo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  padding: 0.75rem 1.1rem;
+  margin-bottom: 1rem;
+  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.12);
+}
+.caja-banner-demo {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.icono-banner-demo {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+.texto-banner-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  color: #78350f;
+}
+.texto-banner-demo strong {
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  color: #92400e;
+}
+.texto-banner-demo small {
+  font-size: 0.84rem;
+  color: #78350f;
+  line-height: 1.35;
+}
+.boton-salir-demo {
+  background: #d97706;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+.boton-salir-demo:hover {
+  background: #b45309;
+}
+.boton-demo-rapida {
+  border-color: #d97706 !important;
+  color: #92400e !important;
+  font-weight: 600;
+}
+.boton-demo-rapida:hover {
+  background: #fef3c7 !important;
+}
+.boton-salir-demo-rapida {
+  background: #d97706 !important;
+  color: #ffffff !important;
+  border: 1px solid #b45309 !important;
+  border-radius: 6px;
+  padding: 0.5rem 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.boton-salir-demo-rapida:hover {
+  background: #b45309 !important;
+}
+@media (max-width: 640px) {
+  .banner-modo-demo {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .boton-salir-demo {
+    align-self: flex-end;
+  }
 }
 </style>

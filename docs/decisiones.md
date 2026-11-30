@@ -115,4 +115,13 @@
   5. *Historial de última visita:* indicación de la fecha y servicio anterior del cliente (`🕒 Última visita: ...`) en la agenda y en la búsqueda de turnos.
   6. *Defaults inteligentes al crear turno:* preselección automática de duración típica de 60 minutos, sala activa y profesional en vista o del usuario logueado.
 
+- Modo Demo interactivo interno (en memoria): para capacitación, demostraciones y pruebas del equipo sin riesgo de alterar registros reales en PostgreSQL ni emitir comunicaciones accidentales, se incorporó un entorno de muestra en memoria en la aplicación web (`/admin/agenda?demo=1` y conmutador visual con botón `✨ Ver demo` en acciones rápidas y menú de usuario). Se aísla por completo en memoria reactiva de Vue 3 (`demoAgenda.js`), con dataset que modela el flujo real de la jornada:
+  1. Sesión activa en tiempo real (`🌿 En sesión: Valentina Castro`) para activar dinámicamente el banner de cabina según la hora actual.
+  2. Cliente con restricción estricta de «No contactar» (Martín Benítez) para demostrar el diálogo de advertencia consciente antes de WhatsApp.
+  3. Cliente con seña pendiente (Sofía Rossi) con nota de salud para atención en gabinete.
+  4. Bloqueo de descanso y preparación posterior de sala en masajes extensos (Tailandés).
+  5. Banner superior ámbar distintivo (`MODO DEMO INTERACTIVO`) con botón directo `Salir de la demo ✕` que restaura la agenda real de inmediato sin recargas.
+  6. Intercepción de búsquedas, asistencias, altas y cancelaciones para que operen estrictamente en memoria sin invocar mutaciones HTTP hacia la base de datos productiva.
+
+
 
