@@ -60,14 +60,30 @@ final readonly class UsuariosAdministrativos
         return $id !== null && $this->desbloquear($id, null);
     }
 
-    public function actualizar(string $id, bool $activo, string $clave, string $autor, string $huella): bool
+    public function esCuentaInterna(string $id): bool
     {
+        return $this->repositorio->esCuentaInterna($id);
+    }
+
+    public function actualizar(
+        string $id,
+        bool $activo,
+        string $clave,
+        string $autor,
+        string $huella,
+        ?string $email = null,
+        ?bool $admin = null,
+    ): bool {
         if ($id === $autor && !$activo) {
             return false;
         }
+        if ($id === $autor && $admin === false) {
+            throw new InvalidArgumentException('No podés quitarte tus propios permisos de administración.');
+        }
+        $emailNormalizado = $email === null ? null : self::normalizarEmail($email);
         $hash = $clave === '' ? null : self::hashClave($clave);
 
-        return $this->repositorio->actualizar($id, $activo, $hash, $autor, $huella);
+        return $this->repositorio->actualizar($id, $activo, $hash, $autor, $huella, $emailNormalizado, $admin);
     }
 
     public static function normalizarEmail(string $email): string

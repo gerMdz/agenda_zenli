@@ -143,6 +143,8 @@ const etiquetasAcceso = {
   PASSKEY_CREADA: 'Clave de acceso creada',
   PASSKEY_REVOCADA: 'Clave de acceso revocada',
   CLAVE_CAMBIADA: 'Contraseña cambiada',
+  EMAIL_CAMBIADO: 'Correo cambiado',
+  PERMISOS_CAMBIADOS: 'Permisos modificados',
   CUENTA_CREADA: 'Cuenta creada',
   CUENTA_ACTIVADA: 'Cuenta activada',
   CUENTA_DESACTIVADA: 'Cuenta desactivada',
@@ -156,8 +158,8 @@ function etiquetaTipoAcceso(tipo) {
 function claseBadgeAcceso(tipo) {
   if (tipo === 'INGRESO') return 'creado'
   if (tipo === 'FALLO' || tipo === 'DEMORA') return 'cancelado'
-  if (tipo === 'PASSKEY_CREADA' || tipo === 'PASSKEY_REVOCADA' || tipo === 'CLAVE_CAMBIADA') return 'sena'
-  if (tipo === 'CUENTA_CREADA' || tipo === 'CUENTA_ACTIVADA' || tipo === 'CUENTA_DESACTIVADA') return 'editado'
+  if (tipo === 'PASSKEY_CREADA' || tipo === 'PASSKEY_REVOCADA' || tipo === 'CLAVE_CAMBIADA' || tipo === 'PERMISOS_CAMBIADOS') return 'sena'
+  if (tipo === 'CUENTA_CREADA' || tipo === 'CUENTA_ACTIVADA' || tipo === 'CUENTA_DESACTIVADA' || tipo === 'EMAIL_CAMBIADO') return 'editado'
   return 'neutro'
 }
 
@@ -377,6 +379,8 @@ onMounted(() => {
             <option value="PASSKEY_CREADA">Claves de acceso creadas</option>
             <option value="PASSKEY_REVOCADA">Claves de acceso revocadas</option>
             <option value="CLAVE_CAMBIADA">Contraseñas cambiadas</option>
+            <option value="EMAIL_CAMBIADO">Correos cambiados</option>
+            <option value="PERMISOS_CAMBIADOS">Permisos modificados</option>
             <option value="DESBLOQUEO">Desbloqueos de cuenta</option>
             <option value="CUENTA_CREADA">Cuentas creadas</option>
             <option value="CUENTA_ACTIVADA">Cuentas activadas</option>

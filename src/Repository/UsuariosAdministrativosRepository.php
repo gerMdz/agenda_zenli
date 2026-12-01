@@ -11,6 +11,7 @@ use App\Seguridad\AuditoriaAccesos;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use InvalidArgumentException;
 
 final readonly class UsuariosAdministrativosRepository
 {
@@ -35,20 +36,34 @@ final readonly class UsuariosAdministrativosRepository
         }
         $mapa = $autores->resolver($ids);
 
-        $resultado = [];
+        $admins = [];
         foreach ($filas as $fila) {
             if (array_is_list($fila['roles']) ? in_array('ROLE_ADMIN', $fila['roles'], true) : array_key_exists('ROLE_ADMIN', $fila['roles'])) {
-                $resultado[] = [
-                    'id' => (string) $fila['id'],
-                    'email' => $fila['email'],
-                    'activo' => $fila['activo'],
-                    'profesional' => $fila['profesional'],
-                    'auditoria' => $autores->auditoria($fila['creado_por'], $fila['creado_en'], $fila['actualizado_por'], $fila['actualizado_en'], $mapa),
-                ];
+                $admins[] = $fila;
             }
         }
 
-        return $resultado;
+        $clavesPorUsuario = [];
+        $usuarioIds = array_map(static fn (array $f): string => (string) $f['id'], $admins);
+        if ($usuarioIds !== []) {
+            $placeholders = implode(', ', array_fill(0, count($usuarioIds), '?'));
+            foreach ($this->entidades->getConnection()->fetchAllAssociative(
+                "SELECT usuario_id::text AS usuario_id, COUNT(*)::int AS total FROM claves_acceso WHERE usuario_id IN ($placeholders) GROUP BY usuario_id",
+                $usuarioIds,
+            ) as $filaClave) {
+                $clavesPorUsuario[$filaClave['usuario_id']] = (int) $filaClave['total'];
+            }
+        }
+
+        return array_map(static fn (array $fila): array => [
+            'id' => (string) $fila['id'],
+            'email' => $fila['email'],
+            'activo' => $fila['activo'],
+            'admin' => true,
+            'profesional' => $fila['profesional'],
+            'claves_acceso' => $clavesPorUsuario[(string) $fila['id']] ?? 0,
+            'auditoria' => $autores->auditoria($fila['creado_por'], $fila['creado_en'], $fila['actualizado_por'], $fila['actualizado_en'], $mapa),
+        ], $admins);
     }
 
     public function crear(string $email, string $hash, ?string $autor = null): void
@@ -74,6 +89,13 @@ final readonly class UsuariosAdministrativosRepository
         return $this->buscarActualizado($id)?->email;
     }
 
+    public function esCuentaInterna(string $id): bool
+    {
+        $usuario = $this->buscarActualizado($id);
+
+        return $usuario !== null && ($usuario->esAdministrador() || $this->tienePerfilProfesional($usuario->id));
+    }
+
     public function idPorEmail(string $email): ?string
     {
         $id = $this->entidades->createQuery('SELECT u.id FROM App\Entity\UsuarioInterno u WHERE u.email = :email')
@@ -82,9 +104,16 @@ final readonly class UsuariosAdministrativosRepository
         return $id === null ? null : (string) $id;
     }
 
-    public function actualizar(string $id, bool $activo, ?string $hash, string $autor, string $huella): bool
-    {
-        return $this->entidades->getConnection()->transactional(function () use ($id, $activo, $hash, $autor, $huella): bool {
+    public function actualizar(
+        string $id,
+        bool $activo,
+        ?string $hash,
+        string $autor,
+        string $huella,
+        ?string $email = null,
+        ?bool $admin = null,
+    ): bool {
+        return $this->entidades->getConnection()->transactional(function () use ($id, $activo, $hash, $autor, $huella, $email, $admin): bool {
             $this->entidades->getConnection()->executeStatement('LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE');
             $usuarioAutor = $this->buscarActualizado($autor);
             if ($usuarioAutor === null || !$usuarioAutor->activo || !$usuarioAutor->esAdministrador()
@@ -93,8 +122,30 @@ final readonly class UsuariosAdministrativosRepository
             }
             // Se gestionan las cuentas internas: administradoras o vinculadas a un perfil profesional.
             $usuario = $this->buscarActualizado($id);
-            if ($usuario === null || (!$usuario->esAdministrador() && !$this->tienePerfilProfesional($usuario->id))) {
+            if ($usuario === null) {
                 return false;
+            }
+            $tienePerfil = $this->tienePerfilProfesional($usuario->id);
+            if (!$usuario->esAdministrador() && !$tienePerfil) {
+                return false;
+            }
+            if ($admin !== null) {
+                if (!$admin && !$tienePerfil) {
+                    throw new InvalidArgumentException('Una cuenta sin perfil profesional no puede perder permisos de administración; si querés quitarle acceso, desactivala.');
+                }
+                if ($admin !== $usuario->esAdministrador()) {
+                    $roles = array_is_list($usuario->roles) ? $usuario->roles : array_keys($usuario->roles);
+                    $roles = array_values(array_filter($roles, static fn (mixed $r): bool => $r !== 'ROLE_ADMIN'));
+                    if ($admin) {
+                        $roles[] = 'ROLE_ADMIN';
+                    }
+                    $usuario->roles = $roles;
+                    $this->auditoria->registrar('PERMISOS_CAMBIADOS', $usuario->id, $autor);
+                }
+            }
+            if ($email !== null && $email !== $usuario->email) {
+                $usuario->email = $email;
+                $this->auditoria->registrar('EMAIL_CAMBIADO', $usuario->id, $autor);
             }
             if ($usuario->activo !== $activo) {
                 $this->auditoria->registrar($activo ? 'CUENTA_ACTIVADA' : 'CUENTA_DESACTIVADA', $usuario->id, $autor);

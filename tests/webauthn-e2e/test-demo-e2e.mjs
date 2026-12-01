@@ -154,10 +154,16 @@ async function verificarDemo() {
     const carrilBox = await page.$eval('.carril.seleccionado', el => {
       const r = el.getBoundingClientRect()
       const x = r.left + r.width / 2
-      const y = r.top + r.height * 0.30
-      const hit = document.elementFromPoint(x, y)
-      return { x, y, hitClass: hit?.className, hitTag: hit?.tagName }
+      for (let pct = 0.06; pct <= 0.94; pct += 0.04) {
+        const y = r.top + r.height * pct
+        const hit = document.elementFromPoint(x, y)
+        if (hit === el || hit?.classList?.contains('carril')) {
+          return { x, y, hitClass: hit?.className, hitTag: hit?.tagName }
+        }
+      }
+      return null
     })
+    if (!carrilBox) throw new Error('No se encontró ninguna franja horaria libre en el carril seleccionado')
     console.log('   -> Clic en coordenada:', carrilBox)
     await page.mouse.click(carrilBox.x, carrilBox.y)
     await new Promise(r => setTimeout(r, 400))
@@ -283,6 +289,52 @@ async function verificarDemo() {
       })
     }, prepOriginal)
     console.log('   ✓ Configuración de preparación local restaurada.')
+
+    // 12. Probar gestión de cuentas profesionales en /admin#profesionales
+    console.log('11. Probando gestión de cuentas profesionales en /admin#profesionales...')
+    await page.goto(`${ORIGEN}/admin#profesionales`, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.lista li', { timeout: 8000 })
+
+    const botonCuentaEncontrado = await page.evaluate(() => {
+      const botones = Array.from(document.querySelectorAll('.lista button'))
+      const btn = botones.find(b => b.innerText.trim() === 'Cuenta')
+      if (btn) {
+        btn.click()
+        return true
+      }
+      return false
+    })
+    if (botonCuentaEncontrado) {
+      await page.waitForSelector('dialog[aria-labelledby="titulo-dialogo-cuenta"][open] #editar-email', { timeout: 5000 })
+      // Probar botón "Generar clave segura"
+      await page.evaluate(() => {
+        const dlg = document.querySelector('dialog[aria-labelledby="titulo-dialogo-cuenta"]')
+        const btn = Array.from(dlg.querySelectorAll('.herramientas-clave button')).find(b => b.innerText.includes('Generar clave segura'))
+        if (btn) btn.click()
+      })
+      await new Promise(r => setTimeout(r, 300))
+      const estadoModalCuenta = await page.evaluate(() => {
+        const dlg = document.querySelector('dialog[aria-labelledby="titulo-dialogo-cuenta"]')
+        const emailVal = dlg.querySelector('#editar-email')?.value || ''
+        const claveEl = dlg.querySelector('#editar-clave')
+        const tienePasskeys = !!dlg.querySelector('.bloque-passkeys')
+        const tieneCopiar = Array.from(dlg.querySelectorAll('.herramientas-clave button')).some(b => b.innerText.includes('Copiar'))
+        return {
+          emailVal,
+          claveLen: claveEl?.value?.length || 0,
+          claveTipo: claveEl?.type || '',
+          tienePasskeys,
+          tieneCopiar,
+        }
+      })
+      console.log('   ✓ Modal Cuenta profesional verificado:', estadoModalCuenta)
+      if (!estadoModalCuenta.emailVal || estadoModalCuenta.claveLen !== 16 || estadoModalCuenta.claveTipo !== 'text' || !estadoModalCuenta.tienePasskeys || !estadoModalCuenta.tieneCopiar) {
+        throw new Error('El modal de cuenta profesional no mostró todos los controles esperados')
+      }
+      await page.evaluate(() => document.querySelector('dialog[aria-labelledby="titulo-dialogo-cuenta"]')?.close())
+    } else {
+      console.log('   ℹ Sin profesionales con cuenta en la base local; se omite apertura de modal Cuenta.')
+    }
 
     if (errors.length > 0) {
       console.error('❌ Errores en consola:', errors)

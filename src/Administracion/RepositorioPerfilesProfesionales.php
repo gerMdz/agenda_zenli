@@ -40,6 +40,21 @@ final readonly class RepositorioPerfilesProfesionales
         }
         $mapa = $autores->resolver($ids);
 
+        $clavesPorUsuario = [];
+        $usuarioIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $p): ?string => $p['usuario_id'] === null ? null : (string) $p['usuario_id'],
+            $profesionales,
+        ))));
+        if ($usuarioIds !== []) {
+            $placeholders = implode(', ', array_fill(0, count($usuarioIds), '?'));
+            foreach ($this->entidades->getConnection()->fetchAllAssociative(
+                "SELECT usuario_id::text AS usuario_id, COUNT(*)::int AS total FROM claves_acceso WHERE usuario_id IN ($placeholders) GROUP BY usuario_id",
+                $usuarioIds,
+            ) as $filaClave) {
+                $clavesPorUsuario[$filaClave['usuario_id']] = (int) $filaClave['total'];
+            }
+        }
+
         return array_map(static fn (array $p): array => [
             'id' => (string) $p['id'], 'nombre' => $p['nombre'], 'activa' => $p['activa'],
             'tiene_cuenta' => $p['usuario_id'] !== null,
@@ -47,6 +62,7 @@ final readonly class RepositorioPerfilesProfesionales
             'usuario_id' => $p['usuario_id'] === null ? null : (string) $p['usuario_id'],
             'email' => $p['email'],
             'cuenta_activa' => $p['cuenta_activa'],
+            'claves_acceso' => $p['usuario_id'] === null ? 0 : ($clavesPorUsuario[(string) $p['usuario_id']] ?? 0),
             'auditoria' => $autores->auditoria($p['creado_por'], $p['creado_en'], $p['actualizado_por'], $p['actualizado_en'], $mapa),
         ], $profesionales);
     }

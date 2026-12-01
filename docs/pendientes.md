@@ -85,7 +85,7 @@ La compilación del frontend y las pruebas de agenda y permisos pasaron en Postg
 - Implementar el flujo de reservas pendientes, incluida la expiración y liberación transaccional de sus ocupaciones. Mientras exista una ocupación, el cálculo la considera ocupada.
 - Aplicar el bloqueo del espacio en las futuras escrituras de horarios y bloqueos, y verificar la concurrencia de esas operaciones con las confirmaciones. Las exclusiones GiST protegen las ocupaciones entre sí, pero no cubren las otras tablas.
 - Implementar la capa de aplicación que autoriza las confirmaciones y aplica las políticas comerciales antes de exponer una ruta. Validar el esquema completo en la versión de PostgreSQL prevista para el despliegue.
-- Incorporar al panel la recuperación de contraseñas y la desactivación de cuentas profesionales.
+- Gestión de cuentas profesionales desde Administración (implementado y verificado): desde `/admin#profesionales` y `/admin#cuentas` se puede activar/desactivar la cuenta, corregir el correo de acceso, otorgar o revocar permisos de administración en perfiles profesionales, restablecer contraseñas con generador seguro/copiado (recuperación asistida) y ver o revocar passkeys de la cuenta ante pérdida de teléfono, todo con invalidación de sesiones y auditoría en `eventos_acceso`. Para desplegar en producción, aplicar la migración `Version20261201000200`. (La recuperación autogestionada por correo electrónico queda sujeta a definir envío de correo en una etapa futura).
 - Definir qué servicios requieren un equipo y cómo se organiza cada una de sus sesiones.
 
 ## Próxima mejora sugerida: mensajes privados

@@ -163,17 +163,26 @@ final readonly class AdministracionController
             $datos = $peticion->toArray();
             $activo = $datos['activo'] ?? null;
             $clave = $datos['clave'] ?? '';
-            if (!is_bool($activo) || !is_string($clave)) {
+            $email = array_key_exists('email', $datos) ? $datos['email'] : null;
+            $admin = array_key_exists('admin', $datos) ? $datos['admin'] : null;
+            if (!is_bool($activo) || !is_string($clave)
+                || ($email !== null && !is_string($email))
+                || ($admin !== null && !is_bool($admin))) {
                 return $this->error('Revisá los datos de la cuenta.', 422);
             }
             if (!$activo && $usuario['id'] === $id) {
                 return $this->error('No podés desactivar tu propia cuenta.', 422);
             }
-            if (!$this->usuarios->actualizar($id, $activo, $clave, $usuario['id'], $this->sesion->cuenta()->huella)) {
+            if ($admin === false && $usuario['id'] === $id) {
+                return $this->error('No podés quitarte tus propios permisos de administración.', 422);
+            }
+            if (!$this->usuarios->actualizar($id, $activo, $clave, $usuario['id'], $this->sesion->cuenta()->huella, $email, $admin)) {
                 return $this->error('No se pudo actualizar la cuenta. Volvé a ingresar si tu acceso cambió.', 409);
             }
         } catch (JsonException|InvalidArgumentException $error) {
             return $this->error($error instanceof JsonException ? 'Revisá los datos de la cuenta.' : $error->getMessage(), 422);
+        } catch (UniqueConstraintViolationException) {
+            return $this->error('Ya existe una cuenta con ese correo.', 409);
         }
 
         return $this->respuesta(['usuarios' => $this->usuarios->listar()]);

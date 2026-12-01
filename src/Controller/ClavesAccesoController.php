@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Administracion\SesionAdministrativa;
+use App\Administracion\UsuariosAdministrativos;
 use App\Seguridad\ClavesAcceso;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
@@ -18,8 +19,11 @@ use Webauthn\Exception\WebauthnException;
 #[Route('/api/admin')]
 final readonly class ClavesAccesoController
 {
-    public function __construct(private ClavesAcceso $claves, private SesionAdministrativa $sesion)
-    {
+    public function __construct(
+        private ClavesAcceso $claves,
+        private SesionAdministrativa $sesion,
+        private UsuariosAdministrativos $usuarios,
+    ) {
     }
 
     #[Route('/sesion/clave-acceso/opciones', methods: ['POST'])]
@@ -80,6 +84,45 @@ final readonly class ClavesAccesoController
         } catch (HttpException $error) {
             return self::error($error);
         }
+    }
+
+    /** Lista las claves de acceso (passkeys) de una cuenta interna para gestión administrativa. */
+    #[Route('/usuarios/{id}/claves-acceso', requirements: ['id' => '[1-9][0-9]{0,18}'], methods: ['GET'])]
+    public function listarDeUsuario(string $id): JsonResponse
+    {
+        if (!$this->usuarios->esCuentaInterna($id)) {
+            return self::respuesta(['error' => 'La cuenta no existe.'], 404);
+        }
+
+        return self::respuesta(['claves' => $this->claves->listar($id)]);
+    }
+
+    /** Revoca todas las claves de acceso de una cuenta (ej. ante pérdida o cambio de teléfono). */
+    #[Route('/usuarios/{id}/claves-acceso', requirements: ['id' => '[1-9][0-9]{0,18}'], methods: ['DELETE'])]
+    public function revocarTodasDeUsuario(string $id): JsonResponse
+    {
+        if (!$this->usuarios->esCuentaInterna($id)) {
+            return self::respuesta(['error' => 'La cuenta no existe.'], 404);
+        }
+        $revocadas = $this->claves->revocarTodas($id, $this->sesion->actual()['id']);
+
+        return self::respuesta(['claves' => [], 'revocadas' => $revocadas]);
+    }
+
+    /** Revoca una clave de acceso puntual de una cuenta interna desde administración. */
+    #[Route('/usuarios/{id}/claves-acceso/{claveId}', requirements: ['id' => '[1-9][0-9]{0,18}', 'claveId' => '[0-9a-f]{64}'], methods: ['DELETE'])]
+    public function revocarDeUsuario(string $id, string $claveId): JsonResponse
+    {
+        if (!$this->usuarios->esCuentaInterna($id)) {
+            return self::respuesta(['error' => 'La cuenta no existe.'], 404);
+        }
+        try {
+            $this->claves->revocar($id, $claveId, $this->sesion->actual()['id']);
+        } catch (HttpException $error) {
+            return self::error($error);
+        }
+
+        return self::respuesta(['claves' => $this->claves->listar($id)]);
     }
 
     private static function error(HttpException $error): JsonResponse

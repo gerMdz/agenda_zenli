@@ -46,6 +46,7 @@ $conexion->executeStatement('ALTER TABLE profesionales ADD horario_por_franjas B
 $conexion->executeStatement('ALTER TABLE recursos ADD creado_por BIGINT REFERENCES usuarios(id), ADD creado_en TIMESTAMPTZ, ADD actualizado_por BIGINT REFERENCES usuarios(id), ADD actualizado_en TIMESTAMPTZ');
 $conexion->executeStatement('ALTER TABLE politicas_reservas ADD actualizado_por BIGINT REFERENCES usuarios(id)');
 $conexion->executeStatement('ALTER TABLE bloqueos ADD creado_en TIMESTAMPTZ');
+$conexion->executeStatement('CREATE TABLE claves_acceso (id VARCHAR(64) PRIMARY KEY, usuario_id BIGINT NOT NULL REFERENCES usuarios(id), credencial JSONB NOT NULL, creada_en TIMESTAMPTZ NOT NULL DEFAULT now(), ultimo_uso TIMESTAMPTZ)');
 $verificar = static function (bool $condicion, string $mensaje): void {
     if (!$condicion) throw new RuntimeException($mensaje);
 };

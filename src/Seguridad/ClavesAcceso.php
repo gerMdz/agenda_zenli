@@ -164,13 +164,25 @@ final readonly class ClavesAcceso
         );
     }
 
-    public function revocar(string $cuenta, string $id): void
+    public function revocar(string $cuenta, string $id, ?string $autor = null): void
     {
-        $this->conexion->transactional(function () use ($cuenta, $id): void {
+        $this->conexion->transactional(function () use ($cuenta, $id, $autor): void {
             if (!$this->conexion->delete('claves_acceso', ['usuario_id' => $cuenta, 'id' => $id])) {
                 throw new HttpException(404, 'La clave de acceso no está disponible.');
             }
-            $this->auditoria->registrar('PASSKEY_REVOCADA', $cuenta, $cuenta);
+            $this->auditoria->registrar('PASSKEY_REVOCADA', $cuenta, $autor ?? $cuenta);
+        });
+    }
+
+    public function revocarTodas(string $cuenta, string $autor): int
+    {
+        return $this->conexion->transactional(function () use ($cuenta, $autor): int {
+            $revocadas = (int) $this->conexion->executeStatement('DELETE FROM claves_acceso WHERE usuario_id = ?', [$cuenta]);
+            for ($i = 0; $i < $revocadas; $i++) {
+                $this->auditoria->registrar('PASSKEY_REVOCADA', $cuenta, $autor);
+            }
+
+            return $revocadas;
         });
     }
 

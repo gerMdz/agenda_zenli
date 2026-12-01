@@ -69,7 +69,8 @@ final class UsuarioSesion implements UserInterface, PasswordAuthenticatedUserInt
 
     public function isEqualTo(UserInterface $usuario): bool
     {
-        return $usuario instanceof self && $usuario->id === $this->id && hash_equals($this->huella, $usuario->huella)
+        return $usuario instanceof self && $usuario->id === $this->id && $usuario->email === $this->email
+            && hash_equals($this->huella, $usuario->huella)
             && $usuario->admin === $this->admin && $usuario->profesionalId === $this->profesionalId;
     }
 

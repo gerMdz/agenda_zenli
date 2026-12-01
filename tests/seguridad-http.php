@@ -140,7 +140,7 @@ foreach ($kernel->getContainer()->get('router')->getRouteCollection() as $ruta) 
         continue;
     }
     $idRuta = $plantilla === '/api/admin/claves-acceso/{id}' ? str_repeat('a', 64) : '999999';
-    $url = strtr($plantilla, ['{id}' => $idRuta, '{version}' => str_repeat('a', 64), '{fecha}' => '2099-06-18']);
+    $url = strtr($plantilla, ['{id}' => $idRuta, '{claveId}' => str_repeat('a', 64), '{version}' => str_repeat('a', 64), '{fecha}' => '2099-06-18']);
     foreach ($ruta->getMethods() as $metodo) {
         $clave_ruta = "$metodo $plantilla";
         $esAgenda = in_array($clave_ruta, $agenda, true);
@@ -283,8 +283,50 @@ verificar($ingresarPro($nuevaPro) === 200, 'La cuenta reactivada vuelve a ingres
 verificar($eventos('CLAVE_CAMBIADA', $proId) === 1 && $eventos('CUENTA_DESACTIVADA', $proId) === 1 && $eventos('CUENTA_ACTIVADA', $proId) === 1, 'Los cambios de la cuenta profesional quedan auditados.');
 $sinPerfil = (string) $conexion->fetchOne("INSERT INTO usuarios (email, password_hash, roles) VALUES ('suelta@zenli.test', ?, '[]') RETURNING id", [$hash]);
 verificar($admin->pedir('PATCH', "/api/admin/usuarios/$sinPerfil", ['activo' => false, 'clave' => ''])[0] === 409, 'Una cuenta sin administración ni perfil profesional no se gestiona.');
-// Las pruebas siguientes usan la contraseña inicial.
-verificar($admin->pedir('PATCH', "/api/admin/usuarios/$proId", ['activo' => true, 'clave' => $clave])[0] === 200, 'Se restablece la contraseña inicial.');
+// Permisos de administración en cuentas profesionales y resguardos.
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$adminId", ['activo' => true, 'clave' => '', 'admin' => false])[0] === 422, 'Una administradora no puede quitarse sus propios permisos.');
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$otraId", ['activo' => true, 'clave' => '', 'admin' => false])[0] === 422, 'Una cuenta sin perfil profesional no puede perder permisos de administración.');
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$proId", ['activo' => true, 'clave' => '', 'admin' => true])[0] === 200, 'Administración otorga permisos de administración a una profesional.');
+verificar($agendaPro() === 401, 'Cambiar permisos de administración cierra la sesión abierta de la profesional.');
+verificar($ingresarPro($nuevaPro) === 200, 'La profesional promovida vuelve a ingresar.');
+verificar($profesional->pedir('GET', '/api/admin/agenda/configuracion')[0] === 200, 'La profesional promovida accede a rutas administrativas.');
+verificar($cuentaPro()['admin'] === true, 'El listado de profesionales refleja el permiso de administración.');
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$proId", ['activo' => true, 'clave' => '', 'admin' => false])[0] === 200, 'Administración revoca permisos de administración a una profesional.');
+verificar($agendaPro() === 401, 'Revocar permisos de administración cierra la sesión abierta.');
+verificar($ingresarPro($nuevaPro) === 200, 'La profesional vuelve a ingresar con su perfil.');
+verificar($profesional->pedir('GET', '/api/admin/agenda/configuracion')[0] === 403, 'Tras revocar administración pierde acceso a rutas de admin.');
+verificar($agendaPro() === 200, 'Tras revocar administración conserva acceso a su agenda.');
+verificar($eventos('PERMISOS_CAMBIADOS', $proId) === 2, 'Ambos cambios de permisos quedan auditados.');
+
+// Cambio de correo con unicidad e invalidación de sesión.
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$proId", ['activo' => true, 'clave' => '', 'email' => 'admin@zenli.test'])[0] === 409, 'No permite cambiar a un correo ya existente.');
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$proId", ['activo' => true, 'clave' => '', 'email' => 'Pro.Nueva@Zenli.Test'])[0] === 200, 'Administración cambia el correo de una profesional.');
+verificar($agendaPro() === 401, 'Cambiar el correo cierra la sesión abierta de la cuenta.');
+verificar($ingresarPro($nuevaPro) === 401, 'El correo anterior deja de ingresar.');
+$profesional->csrf = '';
+verificar($profesional->ingresar('pro.nueva@zenli.test', $nuevaPro) === 200, 'El correo nuevo ingresa normalizado en minúsculas.');
+verificar($cuentaPro()['email'] === 'pro.nueva@zenli.test', 'El panel refleja el correo nuevo.');
+verificar($eventos('EMAIL_CAMBIADO', $proId) === 1, 'El cambio de correo queda auditado.');
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$proId", ['activo' => true, 'clave' => $clave, 'email' => 'pro@zenli.test'])[0] === 200, 'Se restauran correo y contraseña iniciales.');
+
+// Gestión administrativa de claves de acceso (passkeys) de otra cuenta.
+$k1 = str_repeat('a', 64);
+$k2 = str_repeat('b', 64);
+$conexion->executeStatement("INSERT INTO claves_acceso (id, usuario_id, credencial) VALUES (?, ?, '{}'::jsonb), (?, ?, '{}'::jsonb)", [$k1, $proId, $k2, $proId]);
+verificar($profesional->pedir('GET', "/api/admin/usuarios/$proId/claves-acceso")[0] === 401, 'La sesión anterior de la profesional está cerrada.');
+verificar($ingresarPro($clave) === 200, 'La profesional reingresa con credenciales restauradas.');
+verificar($profesional->pedir('GET', "/api/admin/usuarios/$proId/claves-acceso")[0] === 403, 'Una profesional no accede a la gestión administrativa de passkeys.');
+verificar($profesional->pedir('DELETE', "/api/admin/usuarios/$proId/claves-acceso")[0] === 403, 'Una profesional no puede revocar passkeys por la ruta administrativa.');
+verificar($admin->pedir('GET', "/api/admin/usuarios/$sinPerfil/claves-acceso")[0] === 404, 'Una cuenta no interna responde 404 en passkeys.');
+verificar($cuentaPro()['claves_acceso'] === 2, 'El listado de profesionales informa la cantidad de claves de acceso.');
+[$estado, $datosClaves] = $admin->pedir('GET', "/api/admin/usuarios/$proId/claves-acceso");
+verificar($estado === 200 && count($datosClaves['claves']) === 2, 'Administración lista las passkeys de la cuenta profesional.');
+[$estado, $datosClaves] = $admin->pedir('DELETE', "/api/admin/usuarios/$proId/claves-acceso/$k1");
+verificar($estado === 200 && count($datosClaves['claves']) === 1, 'Administración revoca una passkey individual.');
+[$estado, $datosClaves] = $admin->pedir('DELETE', "/api/admin/usuarios/$proId/claves-acceso");
+verificar($estado === 200 && $datosClaves['revocadas'] === 1 && $datosClaves['claves'] === [], 'Administración revoca todas las passkeys restantes.');
+verificar($cuentaPro()['claves_acceso'] === 0, 'El conteo de passkeys vuelve a cero.');
+verificar((int) $conexion->fetchOne("SELECT count(*) FROM eventos_acceso WHERE tipo = 'PASSKEY_REVOCADA' AND usuario_id = ? AND autor_id = ?", [$proId, $adminId]) === 2, 'Las revocaciones administrativas de passkeys auditan cuenta afectada y autora.');
 fwrite(STDOUT, "Cuentas profesionales gestionadas desde administración verificadas.\n");
 fwrite(STDOUT, "Invalidación de sesiones por cambios de cuenta verificada.\n");
 

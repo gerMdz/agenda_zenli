@@ -117,8 +117,15 @@ const resumenSemanal = computed(() => diasSemana.map((dia, indice) => ({
 })))
 const perfilesSinCuenta = computed(() => (ajustesAgenda.value?.profesionales ?? []).filter(item => !Number(item.tiene_cuenta)))
 const usuarioEditado = ref(null)
+const editarEmail = ref('')
 const editarActivo = ref(true)
+const editarAdmin = ref(false)
 const editarClave = ref('')
+const clavesCuentaEditada = ref([])
+const cargandoClavesCuenta = ref(false)
+const mostrarClaveCuenta = ref(false)
+const mostrarClaveProfesional = ref(false)
+const claveCopiada = ref('')
 const vistaPrevia = computed(() =>
   imagenTemporal.value || (!restaurar.value && imagenGuardada.value) || portadaOriginal,
 )
@@ -495,6 +502,8 @@ function cerrarDialogoProfesional() {
   profesionalEditado.value = null
   nombreProfesional.value = ''
   cuenta.value = { profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false }
+  mostrarClaveProfesional.value = false
+  claveCopiada.value = ''
   error.value = ''
 }
 
@@ -617,22 +626,134 @@ function guardarEspacio() {
   })
 }
 
-async function abrirDialogoCuenta(cuenta = null) {
+function generarClaveSegura(destino) {
+  const grupos = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghijkmnopqrstuvwxyz',
+    '23456789',
+    '!@#$%&*',
+  ]
+  const todos = grupos.join('')
+  const aleatorio = (max) => {
+    const buf = new Uint32Array(1)
+    crypto.getRandomValues(buf)
+    return buf[0] % max
+  }
+  const chars = grupos.map(g => g[aleatorio(g.length)])
+  while (chars.length < 16) chars.push(todos[aleatorio(todos.length)])
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = aleatorio(i + 1)
+    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+  }
+  const generada = chars.join('')
+  if (destino === 'editar') {
+    editarClave.value = generada
+    mostrarClaveCuenta.value = true
+  } else if (destino === 'alta') {
+    altaClave.value = generada
+    mostrarClaveCuenta.value = true
+  } else if (destino === 'profesional') {
+    cuenta.value.clave = generada
+    mostrarClaveProfesional.value = true
+  }
+  claveCopiada.value = ''
+}
+
+async function copiarClave(valor, etiqueta) {
+  if (!valor) return
+  try {
+    await navigator.clipboard.writeText(valor)
+    claveCopiada.value = etiqueta
+    setTimeout(() => {
+      if (claveCopiada.value === etiqueta) claveCopiada.value = ''
+    }, 2200)
+  } catch {
+    error.value = 'No se pudo copiar automáticamente; podés mostrarla y copiarla manualmente.'
+  }
+}
+
+function formatearFechaClave(iso) {
+  if (!iso) return 'Sin uso aún'
+  return new Date(iso).toLocaleString('es-AR', {
+    timeZone: 'America/Argentina/Mendoza',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+async function cargarClavesCuenta(id) {
+  cargandoClavesCuenta.value = true
+  clavesCuentaEditada.value = []
+  try {
+    const respuesta = await api(`/api/admin/usuarios/${id}/claves-acceso`)
+    if (usuarioEditado.value?.id === id) {
+      clavesCuentaEditada.value = respuesta.claves ?? []
+    }
+  } catch (e) {
+    if (usuarioEditado.value?.id === id) error.value = e.message
+  } finally {
+    cargandoClavesCuenta.value = false
+  }
+}
+
+function revocarClaveDeCuenta(claveId) {
+  const destino = usuarioEditado.value
+  if (!destino) return
+  if (!window.confirm(`¿Revocar esta clave de acceso de ${destino.nombre || destino.email}? El dispositivo ya no podrá ingresar con ella.`)) return
+  return ejecutar(async () => {
+    const respuesta = await api(`/api/admin/usuarios/${destino.id}/claves-acceso/${claveId}`, { method: 'DELETE' })
+    clavesCuentaEditada.value = respuesta.claves ?? []
+    await recargarEquipo()
+    mensaje.value = 'Clave de acceso revocada.'
+  })
+}
+
+function revocarTodasClavesDeCuenta() {
+  const destino = usuarioEditado.value
+  if (!destino || !clavesCuentaEditada.value.length) return
+  if (!window.confirm(`¿Revocar todas las claves de acceso (${clavesCuentaEditada.value.length}) de ${destino.nombre || destino.email}? Esta acción es útil si perdió o cambió el celular.`)) return
+  return ejecutar(async () => {
+    await api(`/api/admin/usuarios/${destino.id}/claves-acceso`, { method: 'DELETE' })
+    clavesCuentaEditada.value = []
+    await recargarEquipo()
+    mensaje.value = 'Se revocaron todas las claves de acceso de la cuenta.'
+  })
+}
+
+async function abrirDialogoCuenta(cuentaObj = null) {
   error.value = ''
   mensaje.value = ''
-  accionCuenta.value = cuenta ? 'editar' : 'crear'
-  usuarioEditado.value = cuenta
-  editarActivo.value = cuenta?.activo ?? true
+  mostrarClaveCuenta.value = false
+  claveCopiada.value = ''
+  clavesCuentaEditada.value = []
+  accionCuenta.value = cuentaObj ? 'editar' : 'crear'
+  usuarioEditado.value = cuentaObj
+  editarEmail.value = cuentaObj?.email ?? ''
+  editarActivo.value = cuentaObj?.activo ?? true
+  editarAdmin.value = Boolean(cuentaObj?.admin)
   editarClave.value = ''
   await nextTick()
   dialogoCuenta.value.showModal()
+  if (cuentaObj?.id) {
+    cargarClavesCuenta(cuentaObj.id)
+  }
 }
 
 function cerrarDialogoCuenta() {
   if (dialogoCuenta.value?.open) dialogoCuenta.value.close()
   accionCuenta.value = ''
   usuarioEditado.value = null
+  editarEmail.value = ''
+  editarAdmin.value = false
   editarClave.value = ''
+  clavesCuentaEditada.value = []
+  cargandoClavesCuenta.value = false
+  mostrarClaveCuenta.value = false
+  claveCopiada.value = ''
   altaEmail.value = ''
   altaClave.value = ''
   altaProfesional.value = false
@@ -644,16 +765,26 @@ function cerrarDialogoCuenta() {
 function guardarUsuario() {
   return ejecutar(async () => {
     const id = usuarioEditado.value.id
-    const renovarSesion = id === usuario.value.id && editarClave.value !== ''
+    const emailAnterior = (usuarioEditado.value.email ?? '').trim().toLowerCase()
+    const emailNuevo = editarEmail.value.trim().toLowerCase()
+    const renovarSesion = id === usuario.value.id && (editarClave.value !== '' || emailNuevo !== emailAnterior)
+    const datos = {
+      activo: editarActivo.value,
+      clave: editarClave.value,
+      email: editarEmail.value.trim(),
+    }
+    if (usuarioEditado.value.tiene_perfil && id !== usuario.value.id) {
+      datos.admin = editarAdmin.value
+    }
     const listado = await api(`/api/admin/usuarios/${id}`, {
       method: 'PATCH',
-      datos: { activo: editarActivo.value, clave: editarClave.value },
+      datos,
     })
     usuarios.value = listado.usuarios
     perfilesProfesionales.value = (await api('/api/admin/agenda/profesionales')).profesionales
     cerrarDialogoCuenta()
     if (renovarSesion) await cargarSesion()
-    mensaje.value = renovarSesion ? 'Contraseña actualizada. Ingresá nuevamente.' : 'Cuenta actualizada.'
+    mensaje.value = renovarSesion ? 'Tus credenciales cambiaron. Ingresá nuevamente.' : 'Cuenta actualizada.'
   })
 }
 
@@ -950,11 +1081,11 @@ onBeforeUnmount(() => {
             <button type="button" :disabled="ocupado" @click="abrirDialogoCuenta()">+ Nueva cuenta</button>
           </div>
           <ul class="lista">
-            <li v-for="cuenta in usuarios" :key="cuenta.id">
-              <div><strong>{{ cuenta.email }}</strong><small>{{ cuenta.activo ? 'Activa' : 'Desactivada' }}<template v-if="cuenta.profesional"> · {{ cuenta.profesional }}</template><template v-if="cuenta.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(cuenta.demora_hasta) }}</template></small><small v-if="resumenAuditoria(cuenta.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(cuenta.auditoria, true) }}</small></div>
+            <li v-for="cuentaItem in usuarios" :key="cuentaItem.id">
+              <div><strong>{{ cuentaItem.email }}</strong><small>{{ cuentaItem.activo ? 'Activa' : 'Desactivada' }}<template v-if="cuentaItem.profesional"> · {{ cuentaItem.profesional }}</template><template v-if="cuentaItem.claves_acceso > 0"> · {{ cuentaItem.claves_acceso }} {{ cuentaItem.claves_acceso === 1 ? 'clave de acceso' : 'claves de acceso' }}</template><template v-if="cuentaItem.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(cuentaItem.demora_hasta) }}</template></small><small v-if="resumenAuditoria(cuentaItem.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(cuentaItem.auditoria, true) }}</small></div>
               <div class="acciones">
-                <button v-if="cuenta.demora_hasta" type="button" class="secundario" :disabled="ocupado" @click="desbloquearCuenta(cuenta.id, cuenta.email)">Desbloquear</button>
-                <button type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoCuenta(cuenta)">Editar</button>
+                <button v-if="cuentaItem.demora_hasta" type="button" class="secundario" :disabled="ocupado" @click="desbloquearCuenta(cuentaItem.id, cuentaItem.email)">Desbloquear</button>
+                <button type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoCuenta({ ...cuentaItem, admin: true, tiene_perfil: Boolean(cuentaItem.profesional), nombre: cuentaItem.profesional || null })">Editar</button>
               </div>
             </li>
           </ul>
@@ -968,20 +1099,58 @@ onBeforeUnmount(() => {
             <button type="button" class="cerrar-modal" aria-label="Cerrar" :disabled="ocupado" @click="cerrarDialogoCuenta">✕</button>
           </div>
           <div class="modal-avisos"><p v-if="error" class="error" role="alert">{{ error }}</p></div>
-        <form v-if="accionCuenta === 'editar' && usuarioEditado" :key="usuarioEditado.id" class="formulario-cuenta" @submit.prevent="guardarUsuario">
-          <label v-if="usuarioEditado.id !== usuario.id" class="casilla"><input v-model="editarActivo" type="checkbox"> Cuenta activa</label>
-          <label for="editar-clave">Nueva contraseña (opcional)</label>
-          <input id="editar-clave" v-model="editarClave" type="password" autocomplete="new-password" minlength="12" maxlength="128">
-          <div class="acciones">
-            <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar cuenta</button>
+        <template v-if="accionCuenta === 'editar' && usuarioEditado">
+          <form :key="usuarioEditado.id" class="formulario-cuenta" @submit.prevent="guardarUsuario">
+            <label for="editar-email">Correo de acceso</label>
+            <input id="editar-email" v-model.trim="editarEmail" type="email" autocomplete="off" maxlength="180" :disabled="ocupado" required>
+            <label v-if="usuarioEditado.id !== usuario.id" class="casilla"><input v-model="editarActivo" type="checkbox" :disabled="ocupado"> Cuenta activa</label>
+            <label v-if="usuarioEditado.tiene_perfil && usuarioEditado.id !== usuario.id" class="casilla"><input v-model="editarAdmin" type="checkbox" :disabled="ocupado"> Tiene permisos de administración</label>
+            <small v-else-if="!usuarioEditado.tiene_perfil">Cuenta exclusiva de administración (sin perfil profesional vinculado).</small>
+            <label for="editar-clave">Restablecer / nueva contraseña (opcional)</label>
+            <input id="editar-clave" v-model="editarClave" :type="mostrarClaveCuenta ? 'text' : 'password'" autocomplete="new-password" minlength="12" maxlength="128" :disabled="ocupado">
+            <div class="herramientas-clave">
+              <button type="button" class="secundario" :disabled="ocupado" @click="mostrarClaveCuenta = !mostrarClaveCuenta">{{ mostrarClaveCuenta ? 'Ocultar' : 'Mostrar' }}</button>
+              <button type="button" class="secundario" :disabled="ocupado" @click="generarClaveSegura('editar')">Generar clave segura</button>
+              <button v-if="editarClave" type="button" class="secundario" :disabled="ocupado" @click="copiarClave(editarClave, 'editar')">{{ claveCopiada === 'editar' ? '✓ Copiada' : 'Copiar' }}</button>
+            </div>
+            <small>Dejá vacío para conservar la contraseña actual. Al cambiar correo, permisos, estado o contraseña se cierran automáticamente sus sesiones abiertas.</small>
+            <div class="acciones">
+              <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar cuenta</button>
+            </div>
+          </form>
+
+          <div class="bloque-passkeys">
+            <div class="cabecera-passkeys">
+              <div>
+                <h3>Claves de acceso (Passkeys)</h3>
+                <small>Dispositivos con huella o desbloqueo del teléfono asociados a esta cuenta.</small>
+              </div>
+              <button v-if="clavesCuentaEditada.length > 0" type="button" class="secundario peligro-suave" :disabled="ocupado" @click="revocarTodasClavesDeCuenta">Revocar todas</button>
+            </div>
+            <p v-if="cargandoClavesCuenta" class="ayuda-passkeys">Consultando claves de acceso…</p>
+            <p v-else-if="!clavesCuentaEditada.length" class="ayuda-passkeys">Esta cuenta no tiene claves de acceso registradas.</p>
+            <ul v-else class="lista-passkeys">
+              <li v-for="(claveAcceso, idx) in clavesCuentaEditada" :key="claveAcceso.id">
+                <div>
+                  <strong>Dispositivo #{{ idx + 1 }}</strong>
+                  <small>Alta: {{ formatearFechaClave(claveAcceso.creada_en) }} · Último uso: {{ formatearFechaClave(claveAcceso.ultimo_uso) }}</small>
+                </div>
+                <button type="button" class="secundario" :disabled="ocupado" @click="revocarClaveDeCuenta(claveAcceso.id)">Revocar</button>
+              </li>
+            </ul>
           </div>
-        </form>
+        </template>
 
         <form v-else-if="accionCuenta === 'crear'" class="formulario-cuenta" @submit.prevent="crearUsuario">
           <label for="alta-email">Correo</label>
           <input id="alta-email" v-model="altaEmail" type="email" autocomplete="off" maxlength="180" required>
           <label for="alta-clave">Contraseña inicial</label>
-          <input id="alta-clave" v-model="altaClave" type="password" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="ayuda-clave" required>
+          <input id="alta-clave" v-model="altaClave" :type="mostrarClaveCuenta ? 'text' : 'password'" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="ayuda-clave" required>
+          <div class="herramientas-clave">
+            <button type="button" class="secundario" :disabled="ocupado" @click="mostrarClaveCuenta = !mostrarClaveCuenta">{{ mostrarClaveCuenta ? 'Ocultar' : 'Mostrar' }}</button>
+            <button type="button" class="secundario" :disabled="ocupado" @click="generarClaveSegura('alta')">Generar clave segura</button>
+            <button v-if="altaClave" type="button" class="secundario" :disabled="ocupado" @click="copiarClave(altaClave, 'alta')">{{ claveCopiada === 'alta' ? '✓ Copiada' : 'Copiar' }}</button>
+          </div>
           <small id="ayuda-clave">Usá al menos 12 caracteres.</small>
           <label class="casilla"><input v-model="altaProfesional" type="checkbox"> También es profesional</label>
           <template v-if="altaProfesional">
@@ -1049,11 +1218,15 @@ onBeforeUnmount(() => {
             </div>
             <ul class="lista">
               <li v-for="persona in perfilesProfesionales" :key="persona.id">
-                <div><strong>{{ persona.nombre }}</strong><small>{{ persona.activa ? (persona.admin ? 'Profesional y administradora' : persona.tiene_cuenta ? 'Profesional' : 'Sin cuenta') : 'Dada de baja' }}<template v-if="persona.tiene_cuenta && !persona.cuenta_activa"> · Cuenta desactivada</template><template v-if="persona.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(persona.demora_hasta) }}</template></small><small v-if="resumenAuditoria(persona.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(persona.auditoria, true) }}</small></div>
+                <div>
+                  <strong>{{ persona.nombre }}</strong>
+                  <small>{{ persona.activa ? (persona.admin ? 'Profesional y administradora' : persona.tiene_cuenta ? 'Profesional' : 'Sin cuenta') : 'Dada de baja' }}<template v-if="persona.tiene_cuenta && persona.email"> · {{ persona.email }}</template><template v-if="persona.tiene_cuenta && !persona.cuenta_activa"> · Cuenta desactivada</template><template v-if="persona.claves_acceso > 0"> · {{ persona.claves_acceso }} {{ persona.claves_acceso === 1 ? 'clave de acceso' : 'claves de acceso' }}</template><template v-if="persona.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(persona.demora_hasta) }}</template></small>
+                  <small v-if="resumenAuditoria(persona.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(persona.auditoria, true) }}</small>
+                </div>
                 <div class="acciones">
                   <button v-if="persona.demora_hasta" type="button" class="secundario" :disabled="ocupado" @click="desbloquearCuenta(persona.usuario_id, persona.nombre)">Desbloquear</button>
                   <button v-if="persona.activa && !persona.tiene_cuenta" type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoProfesional('cuenta', persona.id)">Vincular cuenta</button>
-                  <button v-if="persona.tiene_cuenta" type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoCuenta({ id: persona.usuario_id, email: persona.email, activo: persona.cuenta_activa, nombre: persona.nombre })">Cuenta</button>
+                  <button v-if="persona.tiene_cuenta" type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoCuenta({ id: persona.usuario_id, email: persona.email, activo: persona.cuenta_activa, admin: persona.admin, tiene_perfil: true, nombre: persona.nombre })">Cuenta</button>
                   <button type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoProfesional('editar', persona)">Editar</button>
                   <button type="button" class="secundario" :disabled="ocupado" @click="cambiarEstadoProfesional(persona)">{{ persona.activa ? 'Dar de baja' : 'Reactivar' }}</button>
                 </div>
@@ -1086,7 +1259,12 @@ onBeforeUnmount(() => {
               <label class="casilla"><input v-model="cuenta.cuenta_existente" type="checkbox"> Vincular una cuenta administradora existente</label>
               <label>Correo <input v-model="cuenta.email" type="email" maxlength="180" autocomplete="off" required></label>
               <template v-if="!cuenta.cuenta_existente">
-                <label>Contraseña inicial <input v-model="cuenta.clave" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+                <label>Contraseña inicial <input v-model="cuenta.clave" :type="mostrarClaveProfesional ? 'text' : 'password'" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+                <div class="herramientas-clave">
+                  <button type="button" class="secundario" :disabled="ocupado" @click="mostrarClaveProfesional = !mostrarClaveProfesional">{{ mostrarClaveProfesional ? 'Ocultar' : 'Mostrar' }}</button>
+                  <button type="button" class="secundario" :disabled="ocupado" @click="generarClaveSegura('profesional')">Generar clave segura</button>
+                  <button v-if="cuenta.clave" type="button" class="secundario" :disabled="ocupado" @click="copiarClave(cuenta.clave, 'profesional')">{{ claveCopiada === 'profesional' ? '✓ Copiada' : 'Copiar' }}</button>
+                </div>
                 <label class="casilla"><input v-model="cuenta.admin" type="checkbox"> También es administradora</label>
               </template>
               <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">{{ cuenta.cuenta_existente ? 'Vincular cuenta' : 'Crear cuenta profesional' }}</button>
@@ -1464,6 +1642,17 @@ button.cerrar-modal { flex-shrink: 0; border: 1px solid #e4dac3; border-radius: 
 .vista-previa-servicio, .imagen-actual { margin: .5rem 0; }
 .vista-previa-servicio img, .imagen-actual img { max-width: min(100%, 20rem); height: auto; border-radius: .5rem; border: 1px solid #e4dac3; }
 .vacío { color: #526255; font-style: italic; margin: 1rem 0 0; }
+.herramientas-clave { display: flex; flex-wrap: wrap; gap: .45rem; }
+.herramientas-clave button { padding: .35rem .65rem; font-size: .84rem; }
+.bloque-passkeys { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid #e4dac3; display: grid; gap: .75rem; }
+.cabecera-passkeys { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; flex-wrap: wrap; }
+.cabecera-passkeys h3 { margin: 0 0 .15rem; font-size: 1.05rem; }
+.cabecera-passkeys small, .ayuda-passkeys { margin: 0; color: #526255; font-size: .86rem; }
+.lista-passkeys { list-style: none; padding: 0; margin: 0; display: grid; gap: .55rem; }
+.lista-passkeys li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem .75rem; border: 1px solid #e4dac3; border-radius: .55rem; background: #fffdf7; flex-wrap: wrap; }
+.lista-passkeys li strong { display: block; font-size: .92rem; }
+.lista-passkeys li small { color: #526255; font-size: .8rem; }
+button.peligro-suave { color: #8c2318; border-color: #d7a6a1; background: #fdf1ef; }
 
 @media (max-width: 46rem) {
   .cabecera-profesionales { align-items: flex-start; flex-direction: column; }
