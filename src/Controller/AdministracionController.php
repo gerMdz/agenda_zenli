@@ -304,7 +304,20 @@ final readonly class AdministracionController
             if (array_key_exists('nombre', $datos) && !is_string($nombre)) {
                 throw new InvalidArgumentException('Ingresá un nombre válido.');
             }
-            $this->servicios->configurar((int) $id, $datos['duracion_minima'], $datos['profesionales_requeridos'], $usuario['id'], $nombre);
+            $espaciosIds = null;
+            if (array_key_exists('espacios_ids', $datos)) {
+                if (!is_array($datos['espacios_ids']) || !array_is_list($datos['espacios_ids']) || count($datos['espacios_ids']) > 100) {
+                    throw new InvalidArgumentException('Elegí una lista válida de espacios habilitados.');
+                }
+                $espaciosIds = [];
+                foreach ($datos['espacios_ids'] as $espacioId) {
+                    if (!is_string($espacioId) || preg_match('/\A[1-9][0-9]{0,17}\z/', $espacioId) !== 1) {
+                        throw new InvalidArgumentException('Elegí espacios habilitados válidos.');
+                    }
+                    $espaciosIds[] = $espacioId;
+                }
+            }
+            $this->servicios->configurar((int) $id, $datos['duracion_minima'], $datos['profesionales_requeridos'], $usuario['id'], $nombre, $espaciosIds);
         } catch (JsonException) {
             return $this->error('Revisá los datos de configuración.', 400);
         } catch (InvalidArgumentException $error) {

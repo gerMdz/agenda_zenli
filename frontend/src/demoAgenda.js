@@ -56,12 +56,12 @@ export function generarDatosDemo(fechaReferencia, usuario) {
   }
 
   const servicios = [
-    { id: '1', nombre: 'Descontracturante', duracion_minima: 60, profesionales_requeridos: 1 },
-    { id: '2', nombre: 'Relajante', duracion_minima: 60, profesionales_requeridos: 1 },
-    { id: '3', nombre: 'Mixto', duracion_minima: 60, profesionales_requeridos: 1 },
-    { id: '4', nombre: 'Tailandés', duracion_minima: 90, profesionales_requeridos: 1 },
-    { id: '5', nombre: 'Bruxismo cervicocraneofacial', duracion_minima: 45, profesionales_requeridos: 1 },
-    { id: '6', nombre: 'Reflexología de pies', duracion_minima: 45, profesionales_requeridos: 1 },
+    { id: '1', nombre: 'Descontracturante', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [] },
+    { id: '2', nombre: 'Relajante', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [] },
+    { id: '3', nombre: 'Mixto', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [] },
+    { id: '4', nombre: 'Tailandés', duracion_minima: 90, profesionales_requeridos: 1, espacios_ids: [] },
+    { id: '5', nombre: 'Bruxismo cervicocraneofacial', duracion_minima: 45, profesionales_requeridos: 1, espacios_ids: [] },
+    { id: '6', nombre: 'Reflexología de pies', duracion_minima: 45, profesionales_requeridos: 1, espacios_ids: [] },
   ]
 
   const profesionales = [

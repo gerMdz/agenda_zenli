@@ -46,8 +46,16 @@ final readonly class HorarioHabitualAgendaController
             throw new HttpException(422, 'Elegí una profesional.');
         }
 
+        $servicio = null;
+        if ($peticion->query->has('servicio')) {
+            $servicio = trim($peticion->query->getString('servicio'));
+            if ($servicio === '') {
+                $servicio = null;
+            }
+        }
+
         try {
-            $resultado = $horarios->disponibilidad($id, $peticion->query->getString('fecha'));
+            $resultado = $horarios->disponibilidad($id, $peticion->query->getString('fecha'), $servicio);
         } catch (InvalidArgumentException $error) {
             return new JsonResponse(['error' => $error->getMessage()], 422, ['Cache-Control' => 'no-store']);
         }

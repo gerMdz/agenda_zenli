@@ -52,6 +52,14 @@ foreach ($migracion->getSql() as $consulta) {
     $conexion->executeStatement($consulta->getStatement(), $consulta->getParameters(), $consulta->getTypes());
 }
 $conexion->executeStatement('ALTER TABLE servicios_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ');
+$conexion->executeStatement("CREATE TABLE recursos (id BIGINT PRIMARY KEY, nombre TEXT NOT NULL, activo BOOLEAN NOT NULL DEFAULT true)");
+$conexion->executeStatement("INSERT INTO recursos (id, nombre, activo) VALUES (1, 'Sala grande', true), (2, 'Box manicura', true), (3, 'Sala inactiva', false)");
+require __DIR__.'/../migrations/Version20261201000300.php';
+$migracionEspacios = new DoctrineMigrations\Version20261201000300($conexion, new NullLogger());
+$migracionEspacios->up(new Schema());
+foreach ($migracionEspacios->getSql() as $consulta) {
+    $conexion->executeStatement($consulta->getStatement(), $consulta->getParameters(), $consulta->getTypes());
+}
 App\Doctrine\InstanteType::registrar();
 $configuracion = ORMSetup::createAttributeMetadataConfiguration([__DIR__.'/../src/Entity'], true);
 $configuracion->enableNativeLazyObjects(true);
@@ -203,4 +211,29 @@ $verificar(in_array('POST', $ruta->methods, true), 'La edición con archivos deb
 $peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja, 'POST', ['nombre' => 'Servicio editado', 'descripcion_corta' => 'Descripción editada', 'detalle' => 'Detalle'], server: ['HTTP_X_ZENLI_CSRF' => 'token']);
 $peticion->setSession($sesion);
 $verificar($controller->actualizarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200 && $servicios->obtener($otraPareja)['nombre'] === 'Servicio editado', 'Debe editar un servicio mediante formulario.');
-fwrite(STDOUT, "Visibilidad y edición del controlador verificadas.\n");
+
+// Configuración de espacios habilitados por servicio vía controlador y servicio
+$verificar($servicios->obtener($otraPareja)['espacios_ids'] === [], 'Por defecto un servicio no tiene restricción de espacios.');
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/configuracion', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"duracion_minima":60,"profesionales_requeridos":1,"espacios_ids":["1","2","1"]}');
+$peticion->setSession($sesion);
+$verificar($controller->configurarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200, 'Debe guardar espacios habilitados válidos.');
+$verificar($servicios->obtener($otraPareja)['espacios_ids'] === ['2', '1'], 'Debe devolver espacios_ids deduplicados ordenados por nombre de espacio.');
+
+// Omitir espacios_ids conserva los espacios ya configurados (compatibilidad hacia atrás)
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/configuracion', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"duracion_minima":45,"profesionales_requeridos":1}');
+$peticion->setSession($sesion);
+$verificar($controller->configurarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200 && $servicios->obtener($otraPareja)['espacios_ids'] === ['2', '1'], 'Omitir espacios_ids debe preservar la asignación vigente.');
+
+// Rechazar espacio inactivo, inexistente o formato inválido
+foreach (['{"duracion_minima":45,"profesionales_requeridos":1,"espacios_ids":["3"]}', '{"duracion_minima":45,"profesionales_requeridos":1,"espacios_ids":["999"]}', '{"duracion_minima":45,"profesionales_requeridos":1,"espacios_ids":[1]}', '{"duracion_minima":45,"profesionales_requeridos":1,"espacios_ids":"1"}'] as $invalido) {
+    $peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/configuracion', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: $invalido);
+    $peticion->setSession($sesion);
+    $verificar($controller->configurarServicio($peticion, (string) $otraPareja)->getStatusCode() === 422, 'Debe rechazar espacios inactivos o inválidos.');
+    $verificar($servicios->obtener($otraPareja)['espacios_ids'] === ['2', '1'], 'Un error no debe alterar los espacios configurados.');
+}
+
+// Enviar lista vacía quita la restricción (vuelve a todos los espacios)
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/configuracion', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"duracion_minima":45,"profesionales_requeridos":1,"espacios_ids":[]}');
+$peticion->setSession($sesion);
+$verificar($controller->configurarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200 && $servicios->obtener($otraPareja)['espacios_ids'] === [], 'Enviar espacios_ids vacío debe quitar la restricción.');
+fwrite(STDOUT, "Visibilidad, edición y espacios habilitados del controlador verificados.\n");

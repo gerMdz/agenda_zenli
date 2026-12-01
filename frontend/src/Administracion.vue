@@ -140,6 +140,17 @@ const editDescCorta = ref('')
 const editDetalle = ref('')
 const editMinimo = ref('')
 const editProfesionales = ref('')
+const editEspaciosIds = ref([])
+const espaciosActivosIds = computed(() => new Set((ajustesAgenda.value?.espacios ?? []).map(item => item.id)))
+function resumenEspaciosServicio(servicio) {
+  const ids = servicio.espacios_ids ?? []
+  const activos = ajustesAgenda.value?.espacios ?? []
+  if (!ids.length) return activos.length > 1 ? 'Espacios: todos' : ''
+  const mapa = new Map(activos.map(item => [item.id, item.nombre]))
+  const nombres = ids.map(id => mapa.get(id)).filter(Boolean)
+  if (!nombres.length) return 'Espacios: sin espacios activos habilitados'
+  return `Espacios: ${nombres.join(', ')}`
+}
 const editArchivo = ref(null)
 const editEliminarImagen = ref(false)
 const servicioImagenTemporal = ref(null)
@@ -833,6 +844,8 @@ async function iniciarEdicion(servicio) {
   editDetalle.value = servicio.detalle
   editMinimo.value = servicio.duracion_minima ?? ''
   editProfesionales.value = servicio.profesionales_requeridos ?? ''
+  const activos = espaciosActivosIds.value
+  editEspaciosIds.value = (servicio.espacios_ids ?? []).filter(id => activos.has(id))
   editPreparacionPrevia.value = ajustesAgenda.value?.preparacion?.servicios_previos?.[servicio.id] ?? ''
   editPreparacionMinutos.value = ajustesAgenda.value?.preparacion?.servicios?.[servicio.id] ?? ''
   editArchivo.value = null
@@ -854,6 +867,7 @@ function cancelarEdicion() {
   editNombre.value = ''
   editDescCorta.value = ''
   editDetalle.value = ''
+  editEspaciosIds.value = []
   editArchivo.value = null
   editEliminarImagen.value = false
   if (servicioImagenTemporal.value) URL.revokeObjectURL(servicioImagenTemporal.value)
@@ -916,10 +930,13 @@ async function guardarConfiguracionServicio() {
         nombre: editNombre.value,
         duracion_minima: editMinimo.value === '' ? null : Number(editMinimo.value),
         profesionales_requeridos: editProfesionales.value === '' ? null : Number(editProfesionales.value),
+        espacios_ids: editEspaciosIds.value,
       },
     })
     servicios.value = resultado.servicios
     servicioEditando.value = resultado.servicios.find(servicio => servicio.id === servicioEditando.value.id)
+    const activos = espaciosActivosIds.value
+    editEspaciosIds.value = (servicioEditando.value?.espacios_ids ?? []).filter(id => activos.has(id))
     editarMensaje.value = 'Configuración de agenda guardada.'
   } catch (fallo) {
     editarError.value = fallo.message
@@ -1446,6 +1463,7 @@ onBeforeUnmount(() => {
                   <template v-else>
                     <small v-if="servicio.duracion_minima == null || servicio.profesionales_requeridos == null">Configuración de agenda incompleta · {{ resumenPreparacionServicio(servicio.id) }}</small>
                     <small v-else>Mínimo {{ servicio.duracion_minima }} min · Profesionales: {{ servicio.profesionales_requeridos }} · {{ resumenPreparacionServicio(servicio.id) }}</small>
+                    <small v-if="resumenEspaciosServicio(servicio)">{{ resumenEspaciosServicio(servicio) }}</small>
                   </template>
                   <small v-if="resumenAuditoria(servicio.auditoria)" class="meta-auditoria">{{ resumenAuditoria(servicio.auditoria) }}</small>
                 </div>
@@ -1520,6 +1538,14 @@ onBeforeUnmount(() => {
             <label>Nombre <input id="edit-nombre" v-model="editNombre" type="text" maxlength="100" :disabled="ocupado" required></label>
             <label>Tiempo mínimo (minutos) <input v-model.number="editMinimo" type="number" min="1" :disabled="ocupado"></label>
             <label>Cantidad mínima de profesionales <input v-model.number="editProfesionales" type="number" min="1" :disabled="ocupado"></label>
+            <fieldset v-if="(ajustesAgenda?.espacios ?? []).length" class="fieldset-espacios">
+              <legend>Espacios habilitados</legend>
+              <label v-for="espacio in ajustesAgenda.espacios" :key="espacio.id" class="casilla">
+                <input v-model="editEspaciosIds" type="checkbox" :value="espacio.id" :disabled="ocupado">
+                <span>{{ espacio.nombre }}<small v-if="espacio.detalle"> · {{ espacio.detalle }}</small></span>
+              </label>
+              <small>Si no marcás ninguno, el servicio podrá agendarse en cualquier espacio activo. Si marcás uno o más, solo se habilitará en esos espacios.</small>
+            </fieldset>
             <small>Sin estos datos el servicio no puede agendarse. La duración mínima es informativa; se pueden elegir las cuatro duraciones.</small>
             <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar configuración de agenda</button>
           </form>
@@ -1638,6 +1664,10 @@ button.cerrar-modal { flex-shrink: 0; border: 1px solid #e4dac3; border-radius: 
 .modal-servicio .formulario-servicio { margin-top: 1.4rem; }
 .configuracion-modal { padding-top: 1.4rem; border-top: 1px solid #e4dac3; }
 .configuracion-modal label { display: grid; gap: .45rem; }
+.configuracion-modal label.casilla { display: flex; align-items: flex-start; gap: .5rem; font-weight: 500; cursor: pointer; }
+.configuracion-modal label.casilla input[type='checkbox'] { margin-top: .18rem; flex-shrink: 0; }
+.fieldset-espacios { display: grid; gap: .45rem; padding: .75rem .9rem; margin: .2rem 0; background: #fffdf7; }
+.fieldset-espacios legend { font-weight: 650; font-size: .88rem; padding: 0 .35rem; }
 .modal-pie { display: flex; justify-content: flex-end; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e4dac3; }
 .vista-previa-servicio, .imagen-actual { margin: .5rem 0; }
 .vista-previa-servicio img, .imagen-actual img { max-width: min(100%, 20rem); height: auto; border-radius: .5rem; border: 1px solid #e4dac3; }

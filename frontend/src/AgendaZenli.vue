@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LayoutAdministracion from './LayoutAdministracion.vue'
 import ClientesAgenda from './ClientesAgenda.vue'
 import FichaClienteDialog from './FichaClienteDialog.vue'
@@ -215,6 +215,7 @@ const dialogoDisponibilidad = ref(null)
 const disponibilidadAbierta = ref(false)
 const fechaDisponibilidad = ref('')
 const profesionalDisponibilidad = ref('')
+const servicioDisponibilidad = ref('')
 const disponibilidad = ref(null)
 const dialogo = ref(null)
 const modalAbierto = ref(false)
@@ -678,6 +679,22 @@ const preparacionPosterior = computed(() => {
   return Number(ajustes.servicios?.[servicio.value] ?? ajustes.minutos ?? 0)
 })
 const servicioElegido = computed(() => datos.value?.servicios.find(item => item.id === servicio.value))
+const espaciosCompatibles = computed(() => {
+  const todos = datos.value?.espacios ?? []
+  const permitidos = servicioElegido.value?.espacios_ids
+  if (!permitidos?.length) return todos
+  return todos.filter(item => permitidos.includes(item.id))
+})
+watch([servicio, espaciosCompatibles], () => {
+  const disponibles = espaciosCompatibles.value
+  if (!disponibles.length) {
+    espacio.value = ''
+    return
+  }
+  if (!disponibles.some(item => item.id === espacio.value)) {
+    espacio.value = disponibles[0].id
+  }
+})
 function servicioCompleto(item) {
   const ajustes = datos.value?.preparacion
   return item.duracion_minima != null && item.profesionales_requeridos != null && ajustes != null
@@ -989,6 +1006,7 @@ function abrirModal() {
 function abrirDisponibilidad() {
   fechaDisponibilidad.value = fecha.value
   profesionalDisponibilidad.value = perfilEnVista.value || usuario.value.profesional_id || ''
+  servicioDisponibilidad.value = ''
   disponibilidad.value = null
   error.value = ''
   dialogoDisponibilidad.value.showModal()
@@ -999,17 +1017,24 @@ function abrirDisponibilidad() {
 function consultarDisponibilidad() {
   disponibilidad.value = null
   if (modoDemo.value) {
+    const serv = datos.value?.servicios.find(item => item.id === servicioDisponibilidad.value)
+    const permitidos = serv?.espacios_ids ?? []
+    const espaciosDemo = (datos.value?.espacios ?? []).filter(item => !permitidos.length || permitidos.includes(item.id))
+    const huecos = [
+      { inicio: `${fechaDisponibilidad.value}T12:00:00-03:00`, fin: `${fechaDisponibilidad.value}T13:00:00-03:00` },
+      { inicio: `${fechaDisponibilidad.value}T16:30:00-03:00`, fin: `${fechaDisponibilidad.value}T17:00:00-03:00` },
+    ]
     disponibilidad.value = {
-      huecos: [
-        { inicio: `${fechaDisponibilidad.value}T12:00:00-03:00`, fin: `${fechaDisponibilidad.value}T13:00:00-03:00` },
-        { inicio: `${fechaDisponibilidad.value}T16:30:00-03:00`, fin: `${fechaDisponibilidad.value}T17:00:00-03:00` },
-      ],
+      hay_franjas: true,
+      jornada_manual: false,
+      espacios: espaciosDemo.map(item => ({ id: item.id, nombre: item.nombre, huecos })),
     }
     return
   }
   return ejecutar(async () => {
     const filtros = new URLSearchParams({ fecha: fechaDisponibilidad.value })
     if (usuario.value.admin) filtros.set('profesional', profesionalDisponibilidad.value)
+    if (servicioDisponibilidad.value) filtros.set('servicio', servicioDisponibilidad.value)
     disponibilidad.value = await api(`/api/admin/agenda/turnos/disponibilidad?${filtros}`)
   })
 }
@@ -1134,7 +1159,7 @@ function limpiarTurno() {
   varias.value = false
   const perfil = perfilEnVista.value || usuario.value?.profesional_id || (datos.value?.profesionales?.length === 1 ? datos.value.profesionales[0].id : '')
   equipo.value = perfil ? [perfil] : []
-  espacio.value = datos.value?.espacios?.length === 1 ? datos.value.espacios[0].id : (datos.value?.espacios?.[0]?.id ?? '')
+  espacio.value = espaciosCompatibles.value[0]?.id ?? ''
 }
 
 function guardarTurno() {
@@ -1806,6 +1831,12 @@ onMounted(() => {
                 <option v-for="persona in datos.profesionales" :key="persona.id" :value="persona.id">{{ persona.nombre }}</option>
               </select>
             </label>
+            <label v-if="datos.servicios.length">Servicio <small>(opcional)</small>
+              <select v-model="servicioDisponibilidad" :disabled="ocupado" @change="disponibilidad = null">
+                <option value="">Todos los espacios</option>
+                <option v-for="item in datos.servicios" :key="item.id" :value="item.id">{{ item.nombre }}</option>
+              </select>
+            </label>
             <label>Fecha <input v-model="fechaDisponibilidad" type="date" :disabled="ocupado" required @change="disponibilidad = null"></label>
             <button :disabled="ocupado">Consultar</button>
           </form>
@@ -1813,7 +1844,7 @@ onMounted(() => {
           <div v-if="disponibilidad" class="resultado-disponibilidad" aria-live="polite">
             <p v-if="disponibilidad.jornada_manual">Modo manual: se muestran los huecos de todo el día. Confirmá el horario de atención con la profesional.</p>
             <p v-if="!disponibilidad.hay_franjas">La profesional no tiene horario de atención configurado para esta fecha.</p>
-            <p v-else-if="!disponibilidad.espacios.length">No hay espacios activos.</p>
+            <p v-else-if="!disponibilidad.espacios.length">{{ servicioDisponibilidad ? 'No hay espacios activos habilitados para este servicio.' : 'No hay espacios activos.' }}</p>
             <p v-else-if="!disponibilidad.espacios.some(espacio => espacio.huecos.length)">No quedan horarios libres para ese día.</p>
             <template v-else>
               <section v-for="espacio in disponibilidad.espacios" :key="espacio.id">
@@ -1940,13 +1971,19 @@ onMounted(() => {
                   <option v-for="minutos in [20, 30, 45, 60, 90]" :key="minutos" :value="minutos"></option>
                 </datalist>
               </div>
-              <label v-if="datos.espacios.length > 1">Espacio
-                <select v-model="espacio" required>
-                  <option disabled value="">Elegí un espacio</option>
-                  <option v-for="item in datos.espacios" :key="item.id" :value="item.id">{{ item.nombre }}</option>
-                </select>
-              </label>
-              <small v-if="datos.espacios.length > 1 && espacioElegido?.detalle">{{ espacioElegido.detalle }}</small>
+              <p v-if="servicioElegido && !espaciosCompatibles.length" class="aviso-ocupacion" role="alert">
+                Este servicio no tiene espacios activos habilitados. Revisá su configuración en Administración.
+              </p>
+              <template v-else-if="datos.espacios.length > 1">
+                <label>Espacio
+                  <select v-model="espacio" required>
+                    <option disabled value="">Elegí un espacio</option>
+                    <option v-for="item in espaciosCompatibles" :key="item.id" :value="item.id">{{ item.nombre }}</option>
+                  </select>
+                </label>
+                <small v-if="servicioElegido?.espacios_ids?.length">Solo espacios habilitados para este servicio.</small>
+                <small v-if="espacioElegido?.detalle">{{ espacioElegido.detalle }}</small>
+              </template>
               <label v-if="usuario.admin && datos.profesionales.length > 1" class="opcion"><input v-model="varias" type="checkbox" @change="cambiarEquipo"> Participa más de una profesional</label>
               <fieldset v-if="varias">
                 <legend>Profesionales</legend>
@@ -1964,7 +2001,7 @@ onMounted(() => {
               <p v-if="conflictoEspacioSinConexion" class="aviso-ocupacion" role="status">
                 <strong>{{ espacioElegido?.nombre ?? 'El espacio seleccionado' }} ya figuraba ocupado</strong> en la última copia para el turno o su preparación. Podés elegir otro horario o guardar el turno pendiente. El servidor volverá a comprobar la disponibilidad al sincronizar.
               </p>
-              <button type="submit" :disabled="ocupado || !fechaTurno || !servicioElegido" class="boton-formulario boton-formulario--guardar">{{ editando ? 'Guardar cambios' : (sinConexion ? 'Guardar pendiente' : 'Cargar turno') }}</button>
+              <button type="submit" :disabled="ocupado || !fechaTurno || !servicioElegido || !espacio || !espaciosCompatibles.length" class="boton-formulario boton-formulario--guardar">{{ editando ? 'Guardar cambios' : (sinConexion ? 'Guardar pendiente' : 'Cargar turno') }}</button>
             </form>
         </dialog>
 

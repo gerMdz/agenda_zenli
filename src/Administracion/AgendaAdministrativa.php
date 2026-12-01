@@ -160,6 +160,15 @@ final readonly class AgendaAdministrativa
             SELECT s.id AS id, s.nombre AS nombre, s.duracionMinima AS duracion_minima, s.profesionalesRequeridos AS profesionales_requeridos
             FROM App\Entity\ServicioPortada s ORDER BY s.orden, s.nombre
             DQL)->getArrayResult();
+        $espaciosPorServicio = [];
+        foreach ($this->entidades->getConnection()->fetchAllAssociative(<<<'SQL'
+            SELECT spe.servicio_id, spe.recurso_id::text AS recurso_id
+            FROM servicios_portada_espacios spe
+            JOIN recursos r ON r.id = spe.recurso_id
+            ORDER BY r.nombre, r.id
+            SQL) as $fila) {
+            $espaciosPorServicio[(string) $fila['servicio_id']][] = $fila['recurso_id'];
+        }
         $profesionales = $this->consulta(
             'SELECT p.id AS id, p.nombre AS nombre, IDENTITY(p.usuario) AS usuario FROM App\Entity\Profesional p WHERE p.activa = true'
             .($propia === null ? '' : ' AND p.id = :propia').' ORDER BY p.nombre',
@@ -168,7 +177,10 @@ final readonly class AgendaAdministrativa
         );
 
         $agenda = [
-            'servicios' => array_map(static fn (array $s): array => ['id' => (string) $s['id']] + $s, $servicios),
+            'servicios' => array_map(
+                static fn (array $s): array => ['id' => (string) $s['id']] + $s + ['espacios_ids' => $espaciosPorServicio[(string) $s['id']] ?? []],
+                $servicios,
+            ),
             'profesionales' => array_map(static fn (array $p): array => [
                 'id' => (string) $p['id'], 'nombre' => $p['nombre'], 'tiene_cuenta' => $p['usuario'] === null ? 0 : 1,
             ], $profesionales),
@@ -565,6 +577,13 @@ final readonly class AgendaAdministrativa
                 ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
             if (!$configuracion instanceof ServicioPortada) {
                 throw new InvalidArgumentException('Elegí un servicio del catálogo.');
+            }
+            $espaciosHabilitados = $conexion->fetchFirstColumn(
+                'SELECT recurso_id::text FROM servicios_portada_espacios WHERE servicio_id = ?',
+                [$servicio],
+            );
+            if ($espaciosHabilitados !== [] && !in_array($espacio, $espaciosHabilitados, true)) {
+                throw new InvalidArgumentException('El espacio elegido no está habilitado para este servicio.');
             }
             $perfiles = [];
             foreach ($equipo as $profesional) {

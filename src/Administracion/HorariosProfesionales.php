@@ -292,14 +292,27 @@ final readonly class HorariosProfesionales
         return (int) $resultado === 1;
     }
 
-    public function disponibilidad(string $id, string $fecha): array
+    public function disponibilidad(string $id, string $fecha, ?string $servicioId = null): array
     {
         $dia = DateTimeImmutable::createFromFormat('!Y-m-d', $fecha, new DateTimeZone(self::ZONA));
         if ($dia === false || $dia->format('Y-m-d') !== $fecha) {
             throw new InvalidArgumentException('Ingresá una fecha válida.');
         }
+        $filtroEspacios = '';
+        $parametros = [$dia->format('Y-m-d H:i:s'), $dia->modify('+1 day')->format('Y-m-d H:i:s'), $id, 'true', $id, $id];
+        if ($servicioId !== null) {
+            if (preg_match('/\A[1-9][0-9]{0,9}\z/', $servicioId) !== 1 || (int) $servicioId > 2147483647) {
+                throw new InvalidArgumentException('Elegí un servicio válido.');
+            }
+            if ($this->conexion->fetchOne('SELECT 1 FROM servicios_portada WHERE id = ?', [(int) $servicioId]) === false) {
+                throw new InvalidArgumentException('Elegí un servicio válido.');
+            }
+            $filtroEspacios = ' AND (NOT EXISTS (SELECT 1 FROM servicios_portada_espacios spe WHERE spe.servicio_id = ?) OR EXISTS (SELECT 1 FROM servicios_portada_espacios spe WHERE spe.servicio_id = ? AND spe.recurso_id = r.id))';
+            $parametros[] = (int) $servicioId;
+            $parametros[] = (int) $servicioId;
+        }
 
-        $filas = $this->conexion->fetchAllAssociative(self::FRANJAS_SQL.', '.<<<'SQL'
+        $filas = $this->conexion->fetchAllAssociative(self::FRANJAS_SQL.', '.<<<SQL
             cobertura AS (
                 SELECT COALESCE(range_agg(tstzrange(
                     (dia + hora_inicio) AT TIME ZONE 'America/Argentina/Mendoza',
@@ -328,7 +341,7 @@ final readonly class HorariosProfesionales
                 ) o ON o.recurso_id = r.id
                    AND o.inicio < (periodo.fin AT TIME ZONE 'America/Argentina/Mendoza')
                    AND o.fin > (periodo.inicio AT TIME ZONE 'America/Argentina/Mendoza')
-                WHERE r.activo GROUP BY r.id, r.nombre
+                WHERE r.activo$filtroEspacios GROUP BY r.id, r.nombre
             )
             SELECT e.id::text AS espacio_id, e.nombre,
                    lower(hueco.rango) AS inicio, upper(hueco.rango) AS fin,
@@ -338,7 +351,7 @@ final readonly class HorariosProfesionales
             LEFT JOIN espacios e ON true
             LEFT JOIN LATERAL unnest(c.rangos - p.rangos - e.rangos) AS hueco(rango) ON true
             ORDER BY e.nombre, e.id, inicio
-            SQL, [$dia->format('Y-m-d H:i:s'), $dia->modify('+1 day')->format('Y-m-d H:i:s'), $id, 'true', $id, $id]);
+            SQL, $parametros);
 
         if ($filas === []) {
             throw new HttpException(404, 'La profesional no está disponible.');

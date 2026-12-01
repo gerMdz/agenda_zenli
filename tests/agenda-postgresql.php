@@ -101,7 +101,7 @@ foreach ([Version20261118000100::class, Version20261118000200::class] as $clase)
     aplicarMigracion($conexion, $clase);
 }
 
-foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261121000100', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300', '20261128000200', '20261201000100'] as $version) {
+foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261121000100', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300', '20261128000200', '20261201000100', '20261201000300'] as $version) {
     require __DIR__.'/../migrations/Version'.$version.'.php';
     aplicarMigracion($conexion, 'DoctrineMigrations\\Version'.$version);
 }
@@ -653,3 +653,57 @@ verificar($libresManual['jornada_manual'] && $horas(array_column($libresManual['
 $bloqueadoManual = $horarios->disponibilidad('104', '2099-06-19');
 verificar($bloqueadoManual['jornada_manual'] && !array_filter(array_column($bloqueadoManual['espacios'], 'huecos')), 'El bloqueo de todo el día elimina los huecos de la fecha.');
 fwrite(STDOUT, "PostgreSQL: huecos privados por profesional y espacio verificados.\n");
+
+// Relación servicio <-> espacios habilitados
+$conexion->executeStatement('INSERT INTO servicios_portada_espacios (servicio_id, recurso_id) VALUES (101, 102)');
+$serviciosConsultados = array_column($interna->consultar('2099-06-18')['servicios'], 'espacios_ids', 'id');
+verificar($serviciosConsultados['101'] === ['102'], 'consultar() debe exponer espacios_ids del servicio restringido.');
+verificar($serviciosConsultados['102'] === [], 'consultar() debe devolver espacios_ids vacío si el servicio no tiene restricción.');
+
+$turnoRestringido = [
+    'cliente' => 'Turno sala específica', 'servicio' => '101', 'espacio' => '103',
+    'profesionales' => ['104'], 'inicio' => '2099-06-22T10:00', 'duracion' => 45,
+];
+try {
+    $interna->cargar($turnoRestringido, '101');
+    throw new RuntimeException('No debe permitir agendar un servicio en un espacio no habilitado.');
+} catch (InvalidArgumentException $error) {
+    verificar(str_contains($error->getMessage(), 'no está habilitado'), 'El mensaje debe explicar la incompatibilidad del espacio.');
+}
+
+$turnoEnSalaHabilitada = $interna->cargar(array_replace($turnoRestringido, ['espacio' => '102']), '101');
+$revInicial = (int) $conexion->fetchOne('SELECT revision FROM turnos_administrativos WHERE id = ?', [$turnoEnSalaHabilitada]);
+try {
+    $interna->cargar(array_replace($turnoRestringido, ['espacio' => '103', 'revision' => $revInicial]), '101', null, $turnoEnSalaHabilitada);
+    throw new RuntimeException('No debe permitir mover un turno editado a un espacio no habilitado para su servicio.');
+} catch (InvalidArgumentException) {
+}
+
+// Servicio sin restricción (102) sigue pudiendo agendarse en cualquier espacio (103)
+$interna->cargar(array_replace($turnoRestringido, ['servicio' => '102', 'espacio' => '103', 'inicio' => '2099-06-22T14:00']), '101');
+
+// Disponibilidad filtrada por servicio
+$dispRestringida = $horarios->disponibilidad($ocasional, '2099-06-18', '101');
+verificar(array_column($dispRestringida['espacios'], 'id') === ['102'], 'disponibilidad() filtrada por servicio restringido solo debe listar espacios habilitados.');
+$dispSinRestriccion = $horarios->disponibilidad($ocasional, '2099-06-18', '102');
+verificar(count($dispSinRestriccion['espacios']) >= 2, 'disponibilidad() para servicio sin restricción debe listar todos los espacios activos.');
+try {
+    $horarios->disponibilidad($ocasional, '2099-06-18', '999999');
+    throw new RuntimeException('disponibilidad() debe rechazar un servicio inexistente.');
+} catch (InvalidArgumentException) {
+}
+
+// Si el único espacio habilitado pasa a inactivo, el servicio NO debe caer a otros espacios
+$conexion->executeStatement('INSERT INTO servicios_portada_espacios (servicio_id, recurso_id) VALUES (103, 102)');
+$conexion->executeStatement('UPDATE recursos SET activo = false WHERE id = 102');
+try {
+    verificar($horarios->disponibilidad($ocasional, '2099-06-18', '103')['espacios'] === [], 'Si los espacios habilitados están inactivos, no debe ofrecer otros espacios.');
+    try {
+        $interna->cargar(array_replace($turnoRestringido, ['servicio' => '103', 'espacio' => '103', 'inicio' => '2099-06-22T12:00']), '101');
+        throw new RuntimeException('No debe permitir agendar en otro espacio cuando los habilitados están inactivos.');
+    } catch (InvalidArgumentException) {
+    }
+} finally {
+    $conexion->executeStatement('UPDATE recursos SET activo = true WHERE id = 102');
+}
+fwrite(STDOUT, "PostgreSQL: restricción de espacios habilitados por servicio verificada.\n");
