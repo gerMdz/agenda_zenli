@@ -68,6 +68,7 @@ final readonly class AgendaPostgresql
                     throw new TurnoNoDisponible('El turno ya no está disponible.');
                 }
 
+                $this->bloquearProfesional($profesionalId);
                 $this->validarCliente($clienteId);
                 // La lectura posterior al bloqueo ve las confirmaciones que acaban de hacer commit.
                 $turnos = $this->calcular(
@@ -98,6 +99,12 @@ final readonly class AgendaPostgresql
         $id = $this->conexion->fetchOne($sql.($bloquear ? ' FOR UPDATE' : ''));
 
         return $id === false ? false : (int) $id;
+    }
+
+    /** Bloquea la fila de la profesional respetando el orden recursos -> profesionales -> clientes. */
+    private function bloquearProfesional(int $profesionalId): void
+    {
+        $this->conexion->fetchOne('SELECT id FROM profesionales WHERE id = ? FOR UPDATE', [$profesionalId]);
     }
 
     /** @return array{tratamiento_id: int|string, duracion_minutos: int|string, precio_centavos: int|string|null}|false */

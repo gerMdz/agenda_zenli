@@ -504,8 +504,8 @@ final readonly class AgendaAdministrativa
         if (!is_array($equipo) || !array_is_list($equipo) || count($equipo) > 100) {
             throw new InvalidArgumentException('Revisá la selección de profesionales.');
         }
-        $equipo = array_unique(array_map(self::id(...), $equipo));
-        sort($equipo, SORT_STRING);
+        $equipo = array_values(array_unique(array_map(self::id(...), $equipo)));
+        usort($equipo, self::compararIds(...));
         if ($propia !== null && $equipo !== [$propia]) {
             throw new HttpException(403, 'Solo podés asignarte turnos a vos misma.');
         }
@@ -553,16 +553,9 @@ final readonly class AgendaAdministrativa
                     throw new TurnoNoDisponible('El horario del turno pendiente ya pasó.');
                 }
             }
+            // Orden de bloqueos compartido con AgendaPostgresql, HorariosProfesionales y RepositorioPerfilesProfesionales:
+            // turno (si edita) -> recursos -> servicios_portada -> profesionales (id asc) -> clientes.
             $anterior = $editar === null ? null : $this->bloquearEditable($editar, $propia, $revision);
-            $idAnterior = self::texto($anterior['turno']->clienteId ?? null);
-            if (!array_key_exists('cliente_id', $datos)) {
-                $clienteId = $idAnterior;
-            }
-            if ($clienteId !== null) {
-                $cliente = $clienteId === $idAnterior
-                    ? $anterior['turno']->clienteNombre
-                    : (new ClientesAgenda($conexion))->nombreParaVincular($clienteId, $autor, $propia);
-            }
             if ($duracion < 20 && ($anterior === null || $anterior['turno']->fin->getTimestamp() - $anterior['turno']->inicio->getTimestamp() !== $duracion * 60)) {
                 throw new InvalidArgumentException('La duración mínima del turno es de 20 minutos.');
             }
@@ -572,6 +565,20 @@ final readonly class AgendaAdministrativa
                 ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
             if (!$configuracion instanceof ServicioPortada) {
                 throw new InvalidArgumentException('Elegí un servicio del catálogo.');
+            }
+            $perfiles = [];
+            foreach ($equipo as $profesional) {
+                $perfiles[$profesional] = $this->bloquearProfesionalActiva($profesional)
+                    ?? throw new InvalidArgumentException('Seleccioná profesionales activas.');
+            }
+            $idAnterior = self::texto($anterior['turno']->clienteId ?? null);
+            if (!array_key_exists('cliente_id', $datos)) {
+                $clienteId = $idAnterior;
+            }
+            if ($clienteId !== null) {
+                $cliente = $clienteId === $idAnterior
+                    ? $anterior['turno']->clienteNombre
+                    : (new ClientesAgenda($conexion))->nombreParaVincular($clienteId, $autor, $propia);
             }
             $politica = $this->preparacion();
             [$minutosPrevios, $minutosPosteriores] = self::tiemposPreparacion($politica, $servicio);
@@ -608,10 +615,6 @@ final readonly class AgendaAdministrativa
             }
             $iniciosProfesionales = [];
             foreach ($equipo as $profesional) {
-                if ((int) $this->entidades->createQuery('SELECT COUNT(p.id) FROM App\Entity\Profesional p WHERE p.id = :id AND p.activa = true')
-                    ->setParameter('id', $profesional)->getSingleScalarResult() === 0) {
-                    throw new InvalidArgumentException('Seleccioná profesionales activas.');
-                }
                 if (!$this->horarios->permite($profesional, $inicio, $fin)) {
                     throw new TurnoNoDisponible('Una profesional asignada no está disponible durante el turno; revisá sus horarios y bloqueos.');
                 }
@@ -654,7 +657,7 @@ final readonly class AgendaAdministrativa
             foreach ($equipo as $profesional) {
                 $ocupacion = new OcupacionProfesional();
                 $ocupacion->turno = $turno;
-                $ocupacion->profesional = $this->entidades->getReference(Profesional::class, $profesional);
+                $ocupacion->profesional = $perfiles[$profesional];
                 $ocupacion->inicio = $iniciosProfesionales[$profesional];
                 $ocupacion->fin = $fin;
                 $this->entidades->persist($ocupacion);
@@ -833,6 +836,14 @@ final readonly class AgendaAdministrativa
     private function bloquearEspacio(string $id, bool $soloActivo): ?Espacio
     {
         return $this->entidades->createQuery('SELECT e FROM App\Entity\Espacio e WHERE e.id = :id'.($soloActivo ? ' AND e.activo = true' : ''))
+            ->setParameter('id', $id)->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+    }
+
+    /** Bloquea la fila de la profesional activa para serializar asignaciones concurrentes entre espacios distintos. */
+    private function bloquearProfesionalActiva(string $id): ?Profesional
+    {
+        return $this->entidades->createQuery('SELECT p FROM App\Entity\Profesional p WHERE p.id = :id AND p.activa = true')
             ->setParameter('id', $id)->setLockMode(LockMode::PESSIMISTIC_WRITE)
             ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
     }

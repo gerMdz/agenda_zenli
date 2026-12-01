@@ -33,7 +33,12 @@ final class TransaccionEntidades
     public static function ejecutar(EntityManagerInterface $entidades, callable $operacion): mixed
     {
         try {
-            return $entidades->getConnection()->transactional(static function () use ($entidades, $operacion): mixed {
+            $conexion = $entidades->getConnection();
+
+            return $conexion->transactional(static function () use ($conexion, $entidades, $operacion): mixed {
+                if ($conexion->getTransactionNestingLevel() === 1) {
+                    $conexion->executeStatement('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+                }
                 $resultado = $operacion();
                 $entidades->flush();
 

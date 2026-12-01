@@ -194,6 +194,7 @@ final readonly class HorariosProfesionales
         TransaccionEntidades::ejecutar($this->entidades, function () use ($id, $datosBloqueo, $autor): void {
             $this->bloquearCambiosAgenda();
             $this->consultar($id);
+            $perfil = $this->perfil($id);
             $bloqueo = $this->nuevoBloqueo($id, $datosBloqueo, $autor);
             $existente = $this->entidades->createQuery(<<<'DQL'
                 SELECT COUNT(b.id) FROM App\Entity\Bloqueo b
@@ -207,7 +208,6 @@ final readonly class HorariosProfesionales
                 $this->entidades->flush();
             }
             $this->verificarTurnosExistentes($id);
-            $perfil = $this->perfil($id);
             $perfil->registrarCambioHorarios($autor);
         });
     }
@@ -261,7 +261,7 @@ final readonly class HorariosProfesionales
             FROM ocupaciones_profesionales o
             LEFT JOIN turnos_administrativos t ON t.id = o.turno_admin_id
             LEFT JOIN reserva_sesiones s ON s.id = o.sesion_id
-            WHERE o.profesional_id = ? AND o.fin > now() ORDER BY o.inicio
+            WHERE o.profesional_id = ? AND o.fin > statement_timestamp() ORDER BY o.inicio
             SQL, [$id]);
         foreach ($ocupaciones as $ocupacion) {
             if (!$this->permite($id, new DateTimeImmutable($ocupacion['inicio']), new DateTimeImmutable($ocupacion['fin']))) {

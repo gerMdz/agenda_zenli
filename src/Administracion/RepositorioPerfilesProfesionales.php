@@ -77,14 +77,13 @@ final readonly class RepositorioPerfilesProfesionales
     public function cambiarEstado(string $id, bool $activa, ?string $autor = null): void
     {
         $conexion = $this->entidades->getConnection();
-        $conexion->transactional(function () use ($conexion, $id, $activa, $autor): void {
+        TransaccionEntidades::ejecutar($this->entidades, function () use ($conexion, $id, $activa, $autor): void {
             $conexion->executeStatement('LOCK TABLE recursos IN EXCLUSIVE MODE');
             $profesional = $this->buscar($id, true);
             if (!$activa && $conexion->fetchOne('SELECT 1 FROM ocupaciones_profesionales WHERE profesional_id = ? AND fin > statement_timestamp() LIMIT 1', [$id]) !== false) {
                 throw new HttpException(409, 'La profesional tiene ocupaciones en curso o futuras.');
             }
             $profesional->cambiarEstado($activa, $autor);
-            $this->entidades->flush();
         });
     }
 

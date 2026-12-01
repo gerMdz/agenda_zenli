@@ -39,6 +39,7 @@ echo "✓ Disponibilidad OK"
 echo ""
 echo "=== 2/9: Concurrencia e integridad transaccional (PostgreSQL) ==="
 bash tests/agenda-postgresql.sh
+bash tests/concurrencia-postgresql.sh
 echo "✓ Concurrencia y PostgreSQL OK"
 
 echo ""
