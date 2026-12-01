@@ -2534,7 +2534,7 @@ dialog form { margin-top: .7rem; }
   background: #fffdf9;
   border: 1px solid #e0d6c3;
   border-radius: .4rem;
-  padding: 1.4rem;
+  padding: clamp(.85rem, 3vw, 1.4rem);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   box-shadow: 0 2px 8px rgba(0,0,0,.03);
 }
@@ -2542,6 +2542,8 @@ dialog form { margin-top: .7rem; }
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
   border-bottom: 3px double #d8bc78;
   padding-bottom: .8rem;
   margin-bottom: .9rem;
