@@ -224,8 +224,10 @@ const dialogoMensaje = ref(null)
 const mensajeAbierto = ref(false)
 const dialogoPreparacion = ref(null)
 const preparacionEditada = ref(null)
-const inicioPreparacion = ref('')
-const finPreparacion = ref('')
+const fechaInicioPrep = ref('')
+const horaInicioPrep = ref('')
+const fechaFinPrep = ref('')
+const horaFinPrep = ref('')
 const bloqueoNuevo = ref({ profesional: '', fecha: '', todo_el_dia: false, hora_inicio: '', hora_fin: '' })
 const dialogoHojaDia = ref(null)
 const hojaDiaAbierta = ref(false)
@@ -1000,10 +1002,25 @@ function horaHueco(fin) {
   return calendario.format(instante) > fechaDisponibilidad.value ? '24:00' : reloj.format(instante)
 }
 
-function abrirNuevoBloqueo() {
+function sumarMinutosHora(horaTexto, minutos) {
+  const match = (horaTexto || '').match(/^(\d{2}):(\d{2})/)
+  if (!match) return ''
+  const total = Number(match[1]) * 60 + Number(match[2]) + minutos
+  if (total >= 24 * 60) return '24:00'
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+function abrirNuevoBloqueo(opciones = {}) {
+  const inicio = typeof opciones?.hora_inicio === 'string' ? opciones.hora_inicio : ''
+  const fin = typeof opciones?.hora_fin === 'string'
+    ? opciones.hora_fin
+    : (inicio ? sumarMinutosHora(inicio, 60) : '')
   bloqueoNuevo.value = {
     profesional: perfilEnVista.value || usuario.value.profesional_id || (datos.value.profesionales.length === 1 ? datos.value.profesionales[0].id : ''),
-    fecha: fecha.value, todo_el_dia: false, hora_inicio: '', hora_fin: '',
+    fecha: typeof opciones?.fecha === 'string' && opciones.fecha ? opciones.fecha : fecha.value,
+    todo_el_dia: false,
+    hora_inicio: inicio,
+    hora_fin: fin,
   }
   error.value = ''
   dialogoBloqueo.value.showModal()
@@ -1014,18 +1031,19 @@ function guardarBloqueo() {
   if (modoDemo.value) {
     const { profesional, ...bloqueo } = bloqueoNuevo.value
     const profObj = datos.value?.profesionales.find(p => p.id === profesional)
-    const inicioInstante = bloqueo.todo_el_dia ? `${bloqueo.fecha}T08:00:00-03:00` : `${bloqueo.fecha}T${bloqueo.hora_inicio}:00-03:00`
-    const finInstante = bloqueo.todo_el_dia ? `${bloqueo.fecha}T21:00:00-03:00` : `${bloqueo.fecha}T${bloqueo.hora_fin}:00-03:00`
-    datos.value.turnos.push({
+    const inicioInstante = bloqueo.todo_el_dia ? `${bloqueo.fecha}T00:00:00-03:00` : `${bloqueo.fecha}T${bloqueo.hora_inicio}:00-03:00`
+    const diaSiguiente = claveDia(sumarDias(diaUtc(bloqueo.fecha), 1))
+    const finInstante = bloqueo.todo_el_dia || bloqueo.hora_fin.startsWith('24:')
+      ? `${diaSiguiente}T00:00:00-03:00`
+      : `${bloqueo.fecha}T${bloqueo.hora_fin}:00-03:00`
+    if (!datos.value.bloqueos) datos.value.bloqueos = []
+    datos.value.bloqueos.push({
       id: `demo-bloqueo-${Date.now()}`,
-      bloqueado: true,
       profesional_id: profesional,
       profesionales: profObj?.nombre || 'Profesional',
       inicio: inicioInstante,
       fin: finInstante,
-      duracion: 60,
       todo_el_dia: bloqueo.todo_el_dia,
-      editable: false,
     })
     fecha.value = bloqueo.fecha
     dialogoBloqueo.value.close()
@@ -1042,10 +1060,30 @@ function guardarBloqueo() {
   })
 }
 
-function abrirNuevoTurno() {
+function abrirNuevoTurno(opciones = {}) {
   limpiarTurno()
-  fechaTurno.value = fecha.value
+  fechaTurno.value = typeof opciones?.fecha === 'string' && opciones.fecha ? opciones.fecha : fecha.value
+  if (typeof opciones?.hora === 'string' && opciones.hora) hora.value = opciones.hora
   abrirModal()
+}
+
+function abrirDesdeFranja(dia, horaInicio) {
+  fecha.value = dia
+  abrirNuevoTurno({ fecha: dia, hora: horaInicio })
+}
+
+function cambiarABloqueoDesdeTurno() {
+  const dia = fechaTurno.value || fecha.value
+  const horaInicio = hora.value
+  dialogo.value?.close()
+  abrirNuevoBloqueo({ fecha: dia, hora_inicio: horaInicio })
+}
+
+function cambiarATurnoDesdeBloqueo() {
+  const dia = bloqueoNuevo.value.fecha || fecha.value
+  const horaInicio = bloqueoNuevo.value.todo_el_dia ? '' : bloqueoNuevo.value.hora_inicio
+  dialogoBloqueo.value?.close()
+  abrirNuevoTurno({ fecha: dia, hora: horaInicio })
 }
 
 function editarTurno(turno) {
@@ -1198,27 +1236,28 @@ function cancelarTurno(turno) {
   })
 }
 
-function fechaHoraLocal(valor) {
-  const fechaHora = new Date(valor)
-  return `${calendario.format(fechaHora)}T${reloj.format(fechaHora)}`
-}
-
 function editarPreparacion(item) {
   error.value = ''
   preparacionEditada.value = item
-  inicioPreparacion.value = fechaHoraLocal(item.inicio)
-  finPreparacion.value = fechaHoraLocal(item.fin)
+  const desde = new Date(item.inicio)
+  const hasta = new Date(item.fin)
+  fechaInicioPrep.value = calendario.format(desde)
+  horaInicioPrep.value = reloj.format(desde)
+  fechaFinPrep.value = calendario.format(hasta)
+  horaFinPrep.value = reloj.format(hasta)
   dialogoPreparacion.value.showModal()
 }
 
 function guardarPreparacion() {
+  const inicio = `${fechaInicioPrep.value}T${horaInicioPrep.value}`
+  const fin = `${fechaFinPrep.value}T${horaFinPrep.value}`
   if (modoDemo.value) {
     const item = preparacionEditada.value
     if (item && datos.value?.preparaciones) {
       const p = datos.value.preparaciones.find(x => x.id === item.preparacionId)
       if (p) {
-        p.inicio = inicioPreparacion.value
-        p.fin = finPreparacion.value
+        p.inicio = `${inicio}:00-03:00`
+        p.fin = `${fin}:00-03:00`
       }
     }
     dialogoPreparacion.value.close()
@@ -1228,7 +1267,7 @@ function guardarPreparacion() {
   return ejecutar(async () => {
     const item = preparacionEditada.value
     await api(`/api/admin/agenda/preparaciones/${item.preparacionId}`, 'PUT', {
-      inicio: inicioPreparacion.value, fin: finPreparacion.value, revision: Number(item.revision),
+      inicio, fin, revision: Number(item.revision),
     })
     dialogoPreparacion.value.close()
     await cargarDia()
@@ -1462,7 +1501,7 @@ onMounted(() => {
           <p v-if="periodoSinCopia">La copia no cubre todo este período. Elegí una fecha descargada y usá la vista Día.</p>
           <template v-else>
           <CalendarioHoras v-if="vista !== 'mes'" :dias="dias" :fecha="fecha" :zona="zona" :ocupado="ocupado"
-            @seleccionar="fecha = $event" @ver-turno="verEnAgenda" />
+            @seleccionar="fecha = $event" @ver-turno="verEnAgenda" @crear-en-franja="abrirDesdeFranja" />
           <div v-else class="calendario">
             <div v-for="nombre in ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']" :key="nombre" class="dia-semana">{{ nombre }}</div>
             <span v-for="n in offsetMes" :key="`vacio-${n}`" aria-hidden="true"></span>
@@ -1748,8 +1787,14 @@ onMounted(() => {
           </div>
           <p v-if="error && preparacionEditada" role="alert">{{ error }}</p>
           <form @submit.prevent="guardarPreparacion">
-            <label>Desde <input v-model="inicioPreparacion" type="datetime-local" required></label>
-            <label>Hasta <input v-model="finPreparacion" type="datetime-local" required></label>
+            <div class="fila-fecha-hora-prep">
+              <label>Fecha inicio <input v-model="fechaInicioPrep" type="date" required></label>
+              <label>Hora inicio (24 h) <EntradaHora v-model="horaInicioPrep" required /></label>
+            </div>
+            <div class="fila-fecha-hora-prep">
+              <label>Fecha fin <input v-model="fechaFinPrep" type="date" required></label>
+              <label>Hora fin (24 h) <EntradaHora v-model="horaFinPrep" required /></label>
+            </div>
             <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar cambios</button>
           </form>
         </dialog>
@@ -1758,6 +1803,10 @@ onMounted(() => {
           <div class="barra">
             <h2 id="titulo-bloqueo">Horario no disponible de una profesional</h2>
             <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="dialogoBloqueo.close()">Cerrar</button>
+          </div>
+          <div v-if="usuario.admin && !sinConexion" class="conmutador-tipo-modal" role="tablist" aria-label="Tipo de registro">
+            <button type="button" role="tab" :aria-selected="false" :disabled="ocupado" @click="cambiarATurnoDesdeBloqueo">Nuevo turno</button>
+            <button type="button" role="tab" :aria-selected="true" class="activo" disabled>Horario no disponible</button>
           </div>
           <p v-if="error && modoBloqueo" role="alert">{{ error }}</p>
           <p>Este horario solo afecta a la profesional elegida; no reserva ni bloquea el espacio.</p>
@@ -1782,6 +1831,10 @@ onMounted(() => {
           <div class="barra">
             <h2 id="titulo-turno">{{ editando ? 'Editar turno' : 'Nuevo turno' }}</h2>
             <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="dialogo.close()">Cerrar</button>
+          </div>
+          <div v-if="!editando && usuario.admin && !sinConexion && datos.profesionales.length" class="conmutador-tipo-modal" role="tablist" aria-label="Tipo de registro">
+            <button type="button" role="tab" :aria-selected="true" class="activo" disabled>Nuevo turno</button>
+            <button type="button" role="tab" :aria-selected="false" :disabled="ocupado" @click="cambiarABloqueoDesdeTurno">Horario no disponible</button>
           </div>
           <p v-if="error && modalAbierto" role="alert">{{ error }}</p>
             <p v-if="!datos.servicios.length">Creá un servicio en <a href="/admin">Administración</a> para cargar turnos.</p>
@@ -2713,5 +2766,40 @@ dialog form { margin-top: .7rem; }
   .boton-salir-demo {
     align-self: flex-end;
   }
+}
+
+.conmutador-tipo-modal {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .3rem;
+  background: #f1eee4;
+  border: 1px solid #ded9cc;
+  border-radius: .5rem;
+  padding: .22rem;
+  margin: .35rem 0 .75rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+.conmutador-tipo-modal button {
+  background: transparent;
+  color: #254739;
+  border: none;
+  border-radius: .35rem;
+  padding: .42rem .65rem;
+  font-size: .86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.conmutador-tipo-modal button.activo {
+  background: #174334;
+  color: #fff6dc;
+  cursor: default;
+  opacity: 1;
+}
+.fila-fecha-hora-prep {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: flex-end;
 }
 </style>

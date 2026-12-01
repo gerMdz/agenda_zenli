@@ -20,7 +20,7 @@ async function verificarDemo() {
 
   try {
     const page = await browser.newPage()
-    page.setViewport({ width: 1280, height: 900 })
+    await page.setViewport({ width: 1280, height: 900 })
 
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
@@ -81,7 +81,9 @@ async function verificarDemo() {
     console.log(`   ✓ Resultados de búsqueda para "Valentina":`, resultadosBusqueda.length > 0 ? resultadosBusqueda[0].split('\n')[0] : 'Ninguno')
 
     // Cerrar modal de búsqueda
-    await page.keyboard.press('Escape')
+    await page.evaluate(() => {
+      document.querySelector('dialog[aria-labelledby="titulo-busqueda-turnos"]')?.close()
+    })
     await new Promise(r => setTimeout(r, 400))
 
     // 5. Probar Hoja del Día con datos de la demo
@@ -124,6 +126,70 @@ async function verificarDemo() {
     await new Promise(r => setTimeout(r, 800))
     const bannerVuelve = await page.$('.banner-modo-demo')
     console.log('   ✓ ¿Banner demo vuelve al pulsar "Ver demo"?:', bannerVuelve !== null ? 'SÍ' : 'NO')
+
+    // 8. Verificar que no existan inputs nativos con AM/PM (type=time ni datetime-local)
+    console.log('7. Verificando formato 24h estricto (sin inputs AM/PM)...')
+    const inputsAmPm = await page.$$eval('input[type="time"], input[type="datetime-local"]', els => els.length)
+    console.log('   ✓ Inputs nativos time/datetime-local encontrados:', inputsAmPm)
+    if (inputsAmPm !== 0) throw new Error(`Se encontraron ${inputsAmPm} inputs nativos time/datetime-local`)
+
+    // 9. Probar clic directo en una franja horaria libre del calendario
+    console.log('8. Probando creación con clic en franja libre del calendario...')
+    await page.$eval('.carril.seleccionado', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await new Promise(r => setTimeout(r, 200))
+    const carrilBox = await page.$eval('.carril.seleccionado', el => {
+      const r = el.getBoundingClientRect()
+      const x = r.left + r.width / 2
+      const y = r.top + r.height * 0.30
+      const hit = document.elementFromPoint(x, y)
+      return { x, y, hitClass: hit?.className, hitTag: hit?.tagName }
+    })
+    console.log('   -> Clic en coordenada:', carrilBox)
+    await page.mouse.click(carrilBox.x, carrilBox.y)
+    await new Promise(r => setTimeout(r, 400))
+
+    const estadoModalTurno = await page.evaluate(() => {
+      const dlg = document.querySelector('dialog[aria-labelledby="titulo-turno"]')
+      if (!dlg || !dlg.open) return null
+      const fecha = dlg.querySelector('input[type="date"]')?.value || ''
+      const selects = Array.from(dlg.querySelectorAll('.reloj-24h select')).map(s => s.value)
+      return { abierto: dlg.open, fecha, selects }
+    })
+    console.log('   ✓ Modal Nuevo turno abierto desde franja:', estadoModalTurno)
+    if (!estadoModalTurno?.abierto || !estadoModalTurno.selects[0] || !estadoModalTurno.selects[1]) {
+      throw new Error('El modal de Nuevo turno no precargó la hora 24h al tocar la franja')
+    }
+
+    // 10. Cambiar dentro del modal a "Horario no disponible" y verificar precarga
+    console.log('9. Probando cambio directo a "Horario no disponible" desde el modal...')
+    await page.evaluate(() => {
+      const dlg = document.querySelector('dialog[aria-labelledby="titulo-turno"]')
+      const btn = Array.from(dlg.querySelectorAll('.conmutador-tipo-modal button')).find(b => b.innerText.includes('Horario no disponible'))
+      if (btn) btn.click()
+    })
+    await new Promise(r => setTimeout(r, 400))
+
+    const estadoModalBloqueo = await page.evaluate(() => {
+      const dlg = document.querySelector('dialog[aria-labelledby="titulo-bloqueo"]')
+      if (!dlg || !dlg.open) return null
+      const selects = Array.from(dlg.querySelectorAll('.reloj-24h select')).map(s => s.value)
+      return { abierto: dlg.open, selects }
+    })
+    console.log('   ✓ Modal Horario no disponible precargado (inicio + fin 24h):', estadoModalBloqueo)
+    if (!estadoModalBloqueo?.abierto || estadoModalBloqueo.selects.length < 4 || !estadoModalBloqueo.selects[0] || !estadoModalBloqueo.selects[2]) {
+      throw new Error('El modal de Horario no disponible no heredó inicio y fin en formato 24h')
+    }
+
+    // Cerrar modal de bloqueo y comprobar que tocar una tarjeta NO abre Nuevo turno
+    await page.evaluate(() => {
+      document.querySelector('dialog[aria-labelledby="titulo-bloqueo"]')?.close()
+    })
+    await new Promise(r => setTimeout(r, 300))
+    await page.click('.carril.seleccionado .tarjeta')
+    await new Promise(r => setTimeout(r, 300))
+    const turnoAbiertoPorTarjeta = await page.evaluate(() => !!document.querySelector('dialog[aria-labelledby="titulo-turno"]')?.open)
+    console.log('   ✓ ¿Tocar una tarjeta existente evita abrir Nuevo turno?:', !turnoAbiertoPorTarjeta ? 'SÍ' : 'NO')
+    if (turnoAbiertoPorTarjeta) throw new Error('Tocar una tarjeta existente abrió indebidamente Nuevo turno')
 
     if (errors.length > 0) {
       console.error('❌ Errores en consola:', errors)

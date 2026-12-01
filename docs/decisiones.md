@@ -123,5 +123,6 @@
   5. Banner superior ámbar distintivo (`MODO DEMO INTERACTIVO`) con botón directo `Salir de la demo ✕` que restaura la agenda real de inmediato sin recargas.
   6. Intercepción de búsquedas, asistencias, altas y cancelaciones para que operen estrictamente en memoria sin invocar mutaciones HTTP hacia la base de datos productiva.
 
+- Creación directa desde la grilla horaria del calendario (`CalendarioHoras.vue` y `AgendaZenli.vue`): al hacer clic o tocar cualquier espacio libre en la vista diaria o semanal, se calcula automáticamente la franja horaria en intervalos de 30 minutos (con vista previa visual en escritorio y líneas guía de media hora) y se abre la ventana modal de «Nuevo turno» con la fecha, la hora y la profesional en vista ya precargadas. Desde el mismo modal, las administradoras pueden alternar con un clic hacia «Horario no disponible» conservando la fecha, la hora de inicio y una hora de fin sugerida (+60 min). Tocar una tarjeta existente sigue enfocando el turno sin abrir el alta.
 
-
+- Selectores de horario en formato 24 horas estricto (sin AM/PM): el componente `EntradaHora.vue` reemplaza el control nativo `<input type="time">` por selectores explícitos de hora (`00`–`23`, o `24` cuando se admite medianoche) y minutos (`00`–`59`), eliminando la aparición de controles AM/PM que los navegadores y teléfonos móviles imponen según la configuración regional del sistema. La edición de preparaciones del espacio también usa fecha + `EntradaHora` en lugar de `<input type="datetime-local">`.

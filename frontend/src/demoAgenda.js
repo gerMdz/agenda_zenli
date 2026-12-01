@@ -199,31 +199,6 @@ export function generarDatosDemo(fechaReferencia, usuario) {
       editable: true,
       revision: 1,
     },
-    {
-      id: 'demo-prep',
-      esPreparacion: true,
-      espacio_id: '1',
-      espacio: 'Sala principal',
-      servicio: 'Preparación del espacio',
-      inicio: prepInicio,
-      fin: prepFin,
-      duracion: 15,
-      equipo: [],
-      profesionales: '',
-      editable: true,
-      revision: 1,
-    },
-    {
-      id: 'demo-bloqueo',
-      bloqueado: true,
-      profesional_id: '1',
-      profesionales: 'Nataly',
-      inicio: bloqInicio,
-      fin: bloqFin,
-      duracion: 60,
-      todo_el_dia: false,
-      editable: false,
-    },
   ]
 
   const preparaciones = [
