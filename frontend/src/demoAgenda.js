@@ -203,7 +203,19 @@ export function generarDatosDemo(fechaReferencia, usuario) {
 
   const preparaciones = [
     {
+      id: 'demo-prep-prev-1',
+      tipo: 'previa',
+      turno_id: 'demo-5',
+      espacio_id: '1',
+      espacio: 'Sala principal',
+      inicio: formatearInstante(16, 50),
+      fin: formatearInstante(17, 0),
+      revision: 1,
+      editable: true,
+    },
+    {
       id: 'demo-prep-item-1',
+      tipo: 'posterior',
       turno_id: 'demo-5',
       espacio_id: '1',
       espacio: 'Sala principal',
@@ -229,7 +241,14 @@ export function generarDatosDemo(fechaReferencia, usuario) {
     servicios,
     profesionales,
     espacios,
-    preparacion: { modo: 'general', minutos: 15 },
+    preparacion: {
+      modo: 'por_servicio',
+      minutos: 15,
+      minutos_previos: 10,
+      minutos_posteriores: 15,
+      servicios: { '1': 15, '2': 15, '3': 20, '4': 10 },
+      servicios_previos: { '1': 10, '2': 5, '3': 15, '4': 5 },
+    },
     preparaciones,
     turnos,
     bloqueos,

@@ -63,8 +63,8 @@ const marcas = computed(() => Array.from({ length: escala.value.horas }, (_, ind
   String(escala.value.desde / 60 + index).padStart(2, '0') + ':00',
 ))
 const hayJornada = computed(() => columnas.value.some(dia => dia.jornada.length))
-const tipo = turno => turno.bloqueado ? 'bloqueo' : turno.esPreparacion ? 'preparacion' : turno.equipo_incompleto ? 'equipo' : 'turno'
-const titulo = turno => turno.bloqueado ? 'No disponible' : turno.esPreparacion ? 'Preparación' : turno.cliente
+const tipo = turno => turno.bloqueado ? 'bloqueo' : turno.esPreparacion ? (turno.tipoPreparacion === 'previa' ? 'preparacion previa' : 'preparacion') : turno.equipo_incompleto ? 'equipo' : 'turno'
+const titulo = turno => turno.bloqueado ? 'No disponible' : turno.esPreparacion ? (turno.tipoPreparacion === 'previa' ? 'Prep. previa' : 'Prep. posterior') : turno.cliente
 const detalle = turno => turno.bloqueado ? turno.profesionales : turno.esPreparacion ? turno.espacio : turno.servicio
 
 function tramosSinAtencion(franjas) {
@@ -235,6 +235,7 @@ function alTocarCarril(dia, evento) {
 .tarjeta.breve small { display: none; }
 .bloqueo { background: #f4dddd; border-color: #ddafb1; border-left-color: #ad6265; color: #602d32; }
 .preparacion { background: #e9e2ee; border-color: #ccbbd6; border-left-color: #88679d; color: #453553; }
+.preparacion.previa { background: #e3ecf5; border-color: #b7cce0; border-left-color: #4f7ea8; color: #26435e; }
 .equipo { background: #f9eac0; border-color: #d9bb78; border-left-color: #a17428; color: #624613; }
 :focus-visible { outline: 2px solid #916119; outline-offset: -2px; z-index: 3; }
 </style>

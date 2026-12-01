@@ -6,7 +6,7 @@ namespace App\Entity;
 
 use Doctrine\ORM\Mapping as ORM;
 
-/** Preparación posterior a un turno interno; su intervalo es una ocupación del espacio. */
+/** Preparación previa o posterior a un turno interno; su intervalo es una ocupación del espacio. */
 #[ORM\Entity]
 #[ORM\Table(name: 'preparaciones_agenda')]
 class PreparacionAgenda
@@ -17,6 +17,9 @@ class PreparacionAgenda
     #[ORM\ManyToOne(targetEntity: TurnoAdministrativo::class)]
     #[ORM\JoinColumn(name: 'turno_id', referencedColumnName: 'id', nullable: false)]
     public TurnoAdministrativo $turno;
+
+    #[ORM\Column(length: 12, options: ['default' => 'posterior'])]
+    public string $tipo = 'posterior';
 
     #[ORM\Column(type: 'integer')]
     public int $revision = 1;

@@ -101,7 +101,7 @@ foreach ([Version20261118000100::class, Version20261118000200::class] as $clase)
     aplicarMigracion($conexion, $clase);
 }
 
-foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261121000100', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300'] as $version) {
+foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261121000100', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300', '20261128000200', '20261201000100'] as $version) {
     require __DIR__.'/../migrations/Version'.$version.'.php';
     aplicarMigracion($conexion, 'DoctrineMigrations\\Version'.$version);
 }
@@ -279,6 +279,57 @@ $pruebaCancelacion = $interna->cargar(array_replace($turno, ['inicio' => '2099-0
 $interna->cancelar($pruebaCancelacion, '101', null, 1);
 verificar($interna->consultar('2099-08-04')['preparaciones'] === [], 'Cancelar debe liberar la preparación.');
 verificar((int) $conexion->fetchOne("SELECT count(*) FROM eventos_turnos_administrativos WHERE turno_id = ? AND tipo IN ('PREP_EDITADA', 'PREP_ELIMINADA')", [$pruebaPreparacion]) === 2, 'Las modificaciones de preparación deben auditarse.');
+
+// Preparación previa y posterior por servicio (con transición desde modo general y respaldo general).
+$interna->guardarPreparacion(['modo' => 'general', 'minutos_previos' => 5, 'minutos_posteriores' => 10]);
+$interna->guardarPreparacion([
+    'servicio' => '101', 'minutos_previos' => 15, 'minutos_posteriores' => 20, 'activar_por_servicio' => true,
+]);
+$turnoDoblePrep = $interna->cargar(array_replace($turno, ['inicio' => '2099-08-06T10:00', 'profesionales' => ['104']]), '101');
+$prepsDia = $interna->consultar('2099-08-06')['preparaciones'] ?? [];
+verificar(count($prepsDia) === 2, 'El turno con tiempo previo y posterior debe crear dos preparaciones independientes.');
+$prepPrevia = array_values(array_filter($prepsDia, static fn (array $p): bool => $p['tipo'] === 'previa'))[0] ?? null;
+$prepPost = array_values(array_filter($prepsDia, static fn (array $p): bool => $p['tipo'] === 'posterior'))[0] ?? null;
+verificar(
+    $prepPrevia !== null && $prepPost !== null
+    && new DateTimeImmutable($prepPrevia['inicio']) == new DateTimeImmutable('2099-08-06 09:45 America/Argentina/Mendoza')
+    && new DateTimeImmutable($prepPrevia['fin']) == new DateTimeImmutable('2099-08-06 10:00 America/Argentina/Mendoza')
+    && new DateTimeImmutable($prepPost['inicio']) == new DateTimeImmutable('2099-08-06 10:40 America/Argentina/Mendoza')
+    && new DateTimeImmutable($prepPost['fin']) == new DateTimeImmutable('2099-08-06 11:00 America/Argentina/Mendoza'),
+    'Los intervalos de preparación previa y posterior deben respetar la configuración del servicio.'
+);
+verificar((int) $conexion->fetchOne("SELECT count(*) FROM ocupaciones_profesionales WHERE turno_admin_id = ? AND (inicio < '2099-08-06 10:00-03' OR fin > '2099-08-06 10:40-03')", [$turnoDoblePrep]) === 0, 'Ni la preparación previa ni la posterior ocupan a la profesional.');
+try {
+    $interna->cargar(array_replace($turno, ['servicio' => '102', 'inicio' => '2099-08-06T09:15', 'duracion' => 35, 'profesionales' => ['105']]), '101');
+    throw new RuntimeException('La preparación previa no bloqueó el espacio.');
+} catch (TurnoNoDisponible) {
+}
+try {
+    $interna->modificarPreparacion($prepPrevia['id'], ['inicio' => '2099-08-06T09:45', 'fin' => '2099-08-06T10:05', 'revision' => 1], '101', '104', false);
+    throw new RuntimeException('Se permitió extender la preparación previa sobre el inicio del turno.');
+} catch (InvalidArgumentException) {
+}
+$interna->modificarPreparacion($prepPrevia['id'], ['inicio' => '2099-08-06T09:30', 'fin' => '2099-08-06T09:50', 'revision' => 1], '101', '104', false);
+try {
+    $interna->cargar(array_replace($turno, ['inicio' => '2099-08-06T09:45', 'profesionales' => ['104'], 'revision' => 1]), '101', null, $turnoDoblePrep);
+    throw new RuntimeException('Se permitió mover el turno superponiendo la preparación previa.');
+} catch (TurnoNoDisponible) {
+}
+$interna->cancelar($turnoDoblePrep, '101', null, 1);
+verificar($interna->consultar('2099-08-06')['preparaciones'] === [], 'Cancelar un turno debe liberar tanto su preparación previa como la posterior.');
+
+$turnoRespaldo = $interna->cargar(array_replace($turno, ['servicio' => '102', 'inicio' => '2099-08-06T14:00', 'profesionales' => ['104']]), '101');
+$prepsRespaldo = $interna->consultar('2099-08-06')['preparaciones'] ?? [];
+verificar(
+    count($prepsRespaldo) === 2
+    && new DateTimeImmutable($prepsRespaldo[0]['inicio']) == new DateTimeImmutable('2099-08-06 13:55 America/Argentina/Mendoza')
+    && new DateTimeImmutable($prepsRespaldo[1]['fin']) == new DateTimeImmutable('2099-08-06 14:50 America/Argentina/Mendoza'),
+    'Un servicio sin tiempos individuales debe heredar los minutos previos y posteriores generales.'
+);
+$interna->cancelar($turnoRespaldo, '101', null, 1);
+$interna->guardarPreparacion(['servicio' => '101', 'minutos_previos' => null, 'minutos_posteriores' => null]);
+$interna->guardarPreparacion(['modo' => 'general', 'minutos' => 10]);
+
 $legado = $interna->cargar(array_replace($turno, ['inicio' => '2099-08-05T10:00', 'profesionales' => ['104']]), '101');
 $conexion->executeStatement('DELETE FROM ocupaciones_recursos WHERE preparacion_id IN (SELECT id FROM preparaciones_agenda WHERE turno_id = ?)', [$legado]);
 $conexion->executeStatement('DELETE FROM preparaciones_agenda WHERE turno_id = ?', [$legado]);

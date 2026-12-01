@@ -363,10 +363,18 @@ const turnosVisibles = computed(() => {
     equipo: [bloqueo.profesional_id],
     bloqueado: true,
   }))
-  const preparaciones = (datos.value?.preparaciones ?? []).map(item => ({
-    ...item, id: `preparacion-${item.id}`, preparacionId: item.id,
-    esPreparacion: true, equipo: datos.value?.turnos.find(turno => turno.id === item.turno_id)?.equipo ?? [], servicio: 'Preparación del espacio',
-  }))
+  const preparaciones = (datos.value?.preparaciones ?? []).map(item => {
+    const tipoPrep = item.tipo === 'previa' ? 'previa' : 'posterior'
+    return {
+      ...item,
+      id: `preparacion-${item.id}`,
+      preparacionId: item.id,
+      tipoPreparacion: tipoPrep,
+      esPreparacion: true,
+      equipo: datos.value?.turnos.find(turno => turno.id === item.turno_id)?.equipo ?? [],
+      servicio: tipoPrep === 'previa' ? 'Preparación previa del espacio' : 'Preparación posterior del espacio',
+    }
+  })
   return [...(datos.value?.turnos ?? []), ...bloqueos, ...preparaciones]
     .filter(turno => !perfilEnVista.value || turno.equipo.includes(perfilEnVista.value))
     .filter(turno => !sinConexion.value || (calendario.format(new Date(turno.inicio)) <= claveDia(periodo.value.fin)
@@ -657,9 +665,17 @@ const espacio = ref('')
 const equipo = ref([])
 const espacioElegido = computed(() => datos.value?.espacios.find(item => item.id === espacio.value))
 const varias = ref(false)
-const preparacion = computed(() => {
+const preparacionPrevia = computed(() => {
   const ajustes = datos.value?.preparacion
-  return ajustes?.modo === 'general' ? ajustes.minutos : (ajustes?.servicios?.[servicio.value] ?? ajustes?.minutos ?? 0)
+  if (!ajustes || ajustes.modo === 'predeterminado') return 0
+  if (ajustes.modo === 'general') return Number(ajustes.minutos_previos ?? 0)
+  return Number(ajustes.servicios_previos?.[servicio.value] ?? ajustes.minutos_previos ?? 0)
+})
+const preparacionPosterior = computed(() => {
+  const ajustes = datos.value?.preparacion
+  if (!ajustes || ajustes.modo === 'predeterminado') return 0
+  if (ajustes.modo === 'general') return Number(ajustes.minutos ?? 0)
+  return Number(ajustes.servicios?.[servicio.value] ?? ajustes.minutos ?? 0)
 })
 const servicioElegido = computed(() => datos.value?.servicios.find(item => item.id === servicio.value))
 function servicioCompleto(item) {
@@ -730,10 +746,11 @@ const conflictoEspacioSinConexion = computed(() => {
   const inicio = Date.parse(`${fechaTurno.value}T${hora.value}Z`)
   const minutos = Number(duracion.value)
   if (!Number.isFinite(inicio) || !(minutos > 0)) return false
-  const fin = inicio + (minutos + (Number(preparacion.value) || 0)) * 60_000
+  const inicioEspacio = inicio - (Number(preparacionPrevia.value) || 0) * 60_000
+  const finEspacio = inicio + (minutos + (Number(preparacionPosterior.value) || 0)) * 60_000
   return copia.value?.agenda.ocupaciones_espacios?.some(tramo =>
-    tramo.espacio_id === espacio.value && instanteLocal(new Date(tramo.inicio)) < fin
-      && instanteLocal(new Date(tramo.fin)) > inicio,
+    tramo.espacio_id === espacio.value && instanteLocal(new Date(tramo.inicio)) < finEspacio
+      && instanteLocal(new Date(tramo.fin)) > inicioEspacio,
   ) ?? false
 })
 
@@ -1161,6 +1178,34 @@ function guardarTurno() {
       if (idx !== -1) datos.value.turnos[idx] = turnoGuardado
     } else {
       datos.value.turnos.push(turnoGuardado)
+      const inicioMs = new Date(inicioInstante).getTime()
+      const finMs = new Date(finInstante).getTime()
+      if (preparacionPrevia.value > 0) {
+        datos.value.preparaciones.push({
+          id: `demo-prep-prev-${Date.now()}`,
+          tipo: 'previa',
+          turno_id: id,
+          espacio_id: espacio.value,
+          espacio: espObj?.nombre || 'Sala principal',
+          inicio: new Date(inicioMs - preparacionPrevia.value * 60000).toISOString(),
+          fin: new Date(inicioMs).toISOString(),
+          revision: 1,
+          editable: true,
+        })
+      }
+      if (preparacionPosterior.value > 0) {
+        datos.value.preparaciones.push({
+          id: `demo-prep-post-${Date.now()}`,
+          tipo: 'posterior',
+          turno_id: id,
+          espacio_id: espacio.value,
+          espacio: espObj?.nombre || 'Sala principal',
+          inicio: new Date(finMs).toISOString(),
+          fin: new Date(finMs + preparacionPosterior.value * 60000).toISOString(),
+          revision: 1,
+          editable: true,
+        })
+      }
     }
 
     fecha.value = fechaTurno.value
@@ -1222,6 +1267,9 @@ function cancelarTurno(turno) {
   if (modoDemo.value) {
     if (datos.value?.turnos) {
       datos.value.turnos = datos.value.turnos.filter(t => t.id !== turno.id)
+    }
+    if (datos.value?.preparaciones) {
+      datos.value.preparaciones = datos.value.preparaciones.filter(p => p.turno_id !== turno.id)
     }
     if (editando.value?.id === turno.id) limpiarTurno()
     aviso.value = 'Turno demo cancelado (en memoria).'
@@ -1518,7 +1566,8 @@ onMounted(() => {
             <li><i class="muestra-turno"></i> Turno</li>
             <li><i class="muestra-equipo"></i> Equipo incompleto</li>
             <li><i class="muestra-bloqueo"></i> Horario no disponible</li>
-            <li><i class="muestra-preparacion"></i> Preparación</li>
+            <li><i class="muestra-preparacion-previa"></i> Prep. previa</li>
+            <li><i class="muestra-preparacion"></i> Prep. posterior</li>
             <li v-if="dias.some(dia => dia.franjasAtencion !== null)"><i class="muestra-sin-atencion"></i> Sin atención</li>
           </ul>
           <div class="barra cabecera-detalle-dia">
@@ -1565,7 +1614,7 @@ onMounted(() => {
               <strong>{{ horarioVisible(turno) }}</strong>
               <div class="detalle-turno">
                 <span v-if="turno.bloqueado" class="marca-bloqueo">Profesional no disponible</span>
-                <span v-else-if="turno.esPreparacion">Preparación del espacio</span>
+                <span v-else-if="turno.esPreparacion">{{ turno.tipoPreparacion === 'previa' ? 'Preparación previa del espacio' : 'Preparación posterior del espacio' }}</span>
                 <span v-else>
                   {{ turno.servicio }} · {{ turno.cliente }}
                   <span v-if="turno.cliente_no_contactar" class="badge-no-contactar" title="El cliente solicitó no ser contactado">🚫 No contactar</span>
@@ -1782,7 +1831,7 @@ onMounted(() => {
 
         <dialog ref="dialogoPreparacion" aria-labelledby="titulo-preparacion" @close="preparacionEditada = null" @cancel="ocupado && $event.preventDefault()">
           <div class="barra">
-            <h2 id="titulo-preparacion">Editar preparación del espacio</h2>
+            <h2 id="titulo-preparacion">{{ preparacionEditada?.tipoPreparacion === 'previa' ? 'Editar preparación previa del espacio' : 'Editar preparación posterior del espacio' }}</h2>
             <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="dialogoPreparacion.close()">Cerrar</button>
           </div>
           <p v-if="error && preparacionEditada" role="alert">{{ error }}</p>
@@ -1847,7 +1896,16 @@ onMounted(() => {
                   <option v-for="item in datos.servicios" :key="item.id" :value="item.id">{{ item.nombre }}{{ servicioCompleto(item) ? '' : ' · configuración incompleta' }}</option>
                 </select>
               </label>
-              <p v-if="servicio">Preparación del espacio después del turno: {{ preparacion }} min.</p>
+              <p v-if="servicio">
+                <template v-if="preparacionPrevia > 0 || preparacionPosterior > 0">
+                  Preparación del espacio:
+                  <template v-if="preparacionPrevia > 0">{{ preparacionPrevia }} min antes</template>
+                  <template v-if="preparacionPrevia > 0 && preparacionPosterior > 0"> · </template>
+                  <template v-if="preparacionPosterior > 0">{{ preparacionPosterior }} min después</template>
+                  del turno.
+                </template>
+                <template v-else>Sin preparación adicional configurada para este servicio.</template>
+              </p>
               <p v-if="servicioElegido && !servicioCompleto(servicioElegido)">Falta configurar {{ [servicioElegido.duracion_minima == null ? 'la duración informativa' : '', servicioElegido.profesionales_requeridos == null ? 'la cantidad de profesionales' : '', !datos.preparacion ? 'la preparación general' : ''].filter(Boolean).join(', ') }}. Podés guardar el turno igualmente.</p>
               <label>Fecha del turno <input v-model="fechaTurno" type="date" required></label>
               <label>Nombre del cliente <input v-model="cliente" maxlength="150" required :readonly="!!clienteVinculado" @input="fichasCoincidentes = null"></label>
@@ -2025,7 +2083,7 @@ onMounted(() => {
                     </template>
                     <template v-else-if="item.esPreparacion">
                       <td colspan="8" class="celda-preparacion-texto">
-                        🧴 Preparación de espacio: {{ item.espacio }}
+                        🧴 {{ item.tipoPreparacion === 'previa' ? 'Preparación previa' : 'Preparación posterior' }} de espacio: {{ item.espacio }}
                       </td>
                     </template>
                     <template v-else>
@@ -2164,7 +2222,7 @@ onMounted(() => {
 .leyenda { display: flex; gap: .5rem 1rem; flex-wrap: wrap; padding: 0; list-style: none; font-size: .76rem; }
 .leyenda li { display: inline-flex; align-items: center; gap: .32rem; }
 .leyenda i { width: .9rem; height: .65rem; border-radius: .2rem; }
-.muestra-turno { background: #a9cfae; }.muestra-equipo { background: #e7cb89; }.muestra-bloqueo { background: #deb4b6; }.muestra-preparacion { background: #ccbbd6; }
+.muestra-turno { background: #a9cfae; }.muestra-equipo { background: #e7cb89; }.muestra-bloqueo { background: #deb4b6; }.muestra-preparacion-previa { background: #b7cce0; }.muestra-preparacion { background: #ccbbd6; }
 .muestra-sin-atencion { background: repeating-linear-gradient(135deg, #f0eee7 0 3px, #d7d4ca 3px 4px); border: 1px solid #cfcbbf; }
 .aviso-ocupacion { margin: 0; padding: .65rem; border: 1px solid #dbb976; border-radius: .4rem; background: #fcf0d4; color: #573b17; }
 .ocupacion-copiada { background: #f5efe3; border: 1px solid #e4dac3; border-radius: .55rem; padding: .65rem .85rem; margin-block: .75rem; }

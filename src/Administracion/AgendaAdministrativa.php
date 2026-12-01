@@ -142,7 +142,7 @@ final readonly class AgendaAdministrativa
             DQL.($propia === null ? '' : ' AND p.id = :propia').' ORDER BY b.inicio, b.id', $periodo, $propia));
 
         $filas = $this->consulta(<<<DQL
-            SELECT pa.id AS id, t.id AS turno_id, e.id AS espacio_id, e.nombre AS espacio, o.inicio AS inicio, o.fin AS fin,
+            SELECT pa.id AS id, pa.tipo AS tipo, t.id AS turno_id, e.id AS espacio_id, e.nombre AS espacio, o.inicio AS inicio, o.fin AS fin,
                    pa.revision AS revision
             FROM App\\Entity\\OcupacionRecurso o JOIN o.preparacion pa JOIN pa.turno t JOIN o.espacio e
             WHERE pa.eliminada = false AND t.canceladoEn IS NULL AND o.inicio < :hasta AND o.fin > :desde $propio
@@ -150,7 +150,7 @@ final readonly class AgendaAdministrativa
             DQL, $periodo, $propia);
         $equiposPreparacion = $propia === null ? [] : $this->equipos(array_column($filas, 'turno_id'));
         $preparaciones = array_map(static fn (array $p): array => [
-            'id' => (string) $p['id'], 'turno_id' => (string) $p['turno_id'], 'espacio_id' => (string) $p['espacio_id'],
+            'id' => (string) $p['id'], 'tipo' => $p['tipo'], 'turno_id' => (string) $p['turno_id'], 'espacio_id' => (string) $p['espacio_id'],
             'espacio' => $p['espacio'], 'inicio' => $p['inicio']->format(DATE_ATOM), 'fin' => $p['fin']->format(DATE_ATOM),
             'revision' => $p['revision'],
             'editable' => $propia === null || count($equiposPreparacion[$p['turno_id']]['ids'] ?? []) === 1,
@@ -401,36 +401,84 @@ final readonly class AgendaAdministrativa
                 ->setParameter('clave', self::POLITICA)->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
             $actual = $registro?->valor ?? [];
             $servicios = (array) ($actual['servicios'] ?? []);
+            $serviciosPrevios = (array) ($actual['servicios_previos'] ?? []);
             if (array_key_exists('servicio', $datos)) {
                 $servicio = self::id($datos['servicio']);
+                $activarPorServicio = ($datos['activar_por_servicio'] ?? false) === true;
                 if (($actual['modo'] ?? null) !== 'por_servicio') {
-                    throw new InvalidArgumentException('Activá la preparación individual desde Preparación.');
+                    if (!$activarPorServicio) {
+                        throw new InvalidArgumentException('Activá la preparación individual desde Preparación.');
+                    }
+                    $modoActual = $actual['modo'] ?? 'predeterminado';
+                    $actual = [
+                        'modo' => 'por_servicio',
+                        'minutos' => $modoActual === 'predeterminado' ? 0 : (int) ($actual['minutos'] ?? 0),
+                        'minutos_previos' => $modoActual === 'predeterminado' ? 0 : (int) ($actual['minutos_previos'] ?? 0),
+                    ];
                 }
-                if (!array_key_exists('minutos', $datos) || $this->entidades->find(ServicioPortada::class, $servicio) === null) {
+                $tienePosterior = array_key_exists('minutos', $datos) || array_key_exists('minutos_posteriores', $datos);
+                $tienePrevio = array_key_exists('minutos_previos', $datos);
+                if ((!$tienePosterior && !$tienePrevio) || $this->entidades->find(ServicioPortada::class, $servicio) === null) {
                     throw new InvalidArgumentException('Elegí un servicio del catálogo e indicá su preparación.');
                 }
-                if ($datos['minutos'] === null) {
-                    unset($servicios[$servicio]);
-                } else {
-                    $servicios[$servicio] = self::minutos($datos['minutos'], 0);
+                if ($tienePosterior) {
+                    $valorPosterior = array_key_exists('minutos_posteriores', $datos) ? $datos['minutos_posteriores'] : $datos['minutos'];
+                    if ($valorPosterior === null) {
+                        unset($servicios[$servicio]);
+                    } else {
+                        $servicios[$servicio] = self::minutos($valorPosterior, 0);
+                    }
                 }
-                $politica = $actual;
+                if ($tienePrevio) {
+                    if ($datos['minutos_previos'] === null) {
+                        unset($serviciosPrevios[$servicio]);
+                    } else {
+                        $serviciosPrevios[$servicio] = self::minutos($datos['minutos_previos'], 0);
+                    }
+                }
+                $politica = [
+                    'modo' => 'por_servicio',
+                    'minutos' => (int) ($actual['minutos'] ?? 0),
+                    'minutos_previos' => (int) ($actual['minutos_previos'] ?? 0),
+                ];
             } else {
                 $modo = $datos['modo'] ?? null;
+                $valorPosterior = array_key_exists('minutos_posteriores', $datos)
+                    ? $datos['minutos_posteriores']
+                    : ($datos['minutos'] ?? ($modo === 'por_servicio' ? 0 : null));
+                $valorPrevio = array_key_exists('minutos_previos', $datos) ? $datos['minutos_previos'] : 0;
                 $politica = match ($modo) {
-                    'predeterminado' => ['modo' => $modo],
-                    'general' => ['modo' => $modo, 'minutos' => self::minutos($datos['minutos'] ?? null, 0)],
-                    'por_servicio' => ['modo' => $modo, 'minutos' => self::minutos($datos['minutos'] ?? 0, 0)],
+                    'predeterminado' => ['modo' => $modo, 'minutos' => 0, 'minutos_previos' => 0],
+                    'general' => ['modo' => $modo, 'minutos' => self::minutos($valorPosterior, 0), 'minutos_previos' => self::minutos($valorPrevio, 0)],
+                    'por_servicio' => ['modo' => $modo, 'minutos' => self::minutos($valorPosterior, 0), 'minutos_previos' => self::minutos($valorPrevio, 0)],
                     default => throw new InvalidArgumentException('Elegí cómo se define la preparación.'),
                 };
-                if ($modo === 'por_servicio' && array_key_exists('servicios', $datos)) {
-                    if (!is_array($datos['servicios'])) {
-                        throw new InvalidArgumentException('Revisá los tiempos de preparación por servicio.');
-                    }
-                    $servicios = [];
-                    foreach ($this->entidades->createQuery('SELECT s.id FROM App\Entity\ServicioPortada s')->getSingleColumnResult() as $id) {
-                        if (isset($datos['servicios'][$id])) {
-                            $servicios[$id] = self::minutos($datos['servicios'][$id], 0);
+                if ($modo === 'por_servicio') {
+                    $clavePosteriores = array_key_exists('servicios_posteriores', $datos) ? 'servicios_posteriores' : (array_key_exists('servicios', $datos) ? 'servicios' : null);
+                    $tieneMapaPrevios = array_key_exists('servicios_previos', $datos);
+                    if ($clavePosteriores !== null || $tieneMapaPrevios) {
+                        $idsServicios = $this->entidades->createQuery('SELECT s.id FROM App\Entity\ServicioPortada s')->getSingleColumnResult();
+                        if ($clavePosteriores !== null) {
+                            if (!is_array($datos[$clavePosteriores])) {
+                                throw new InvalidArgumentException('Revisá los tiempos de preparación por servicio.');
+                            }
+                            $servicios = [];
+                            foreach ($idsServicios as $id) {
+                                if (isset($datos[$clavePosteriores][$id])) {
+                                    $servicios[$id] = self::minutos($datos[$clavePosteriores][$id], 0);
+                                }
+                            }
+                        }
+                        if ($tieneMapaPrevios) {
+                            if (!is_array($datos['servicios_previos'])) {
+                                throw new InvalidArgumentException('Revisá los tiempos previos de preparación por servicio.');
+                            }
+                            $serviciosPrevios = [];
+                            foreach ($idsServicios as $id) {
+                                if (isset($datos['servicios_previos'][$id])) {
+                                    $serviciosPrevios[$id] = self::minutos($datos['servicios_previos'][$id], 0);
+                                }
+                            }
                         }
                     }
                 }
@@ -442,6 +490,7 @@ final readonly class AgendaAdministrativa
             }
             $registro->valor = $politica;
             $registro->valor['servicios'] = (object) $servicios;
+            $registro->valor['servicios_previos'] = (object) $serviciosPrevios;
             $registro->actualizadoPor = $autor;
             $registro->actualizadoEn = new DateTimeImmutable();
         });
@@ -525,19 +574,30 @@ final readonly class AgendaAdministrativa
                 throw new InvalidArgumentException('Elegí un servicio del catálogo.');
             }
             $politica = $this->preparacion();
-            $minutos = ($politica['modo'] ?? null) === 'general' ? $politica['minutos'] : ($politica['servicios'][$servicio] ?? $politica['minutos'] ?? 0);
+            [$minutosPrevios, $minutosPosteriores] = self::tiemposPreparacion($politica, $servicio);
 
             $fin = $inicio->modify("+$duracion minutes");
             $inicioEspacio = $inicio;
+            if ($anterior !== null) {
+                foreach ($anterior['ocupaciones_preparacion'] as $ocupacionPrep) {
+                    $tipoPrep = $ocupacionPrep->preparacion?->tipo ?? 'posterior';
+                    $incompatible = (string) $ocupacionPrep->espacio->id !== $espacio
+                        || ($tipoPrep === 'previa' ? $ocupacionPrep->fin > $inicio : $ocupacionPrep->inicio < $fin);
+                    if ($incompatible) {
+                        throw new TurnoNoDisponible($tipoPrep === 'previa'
+                            ? 'La preparación previa existente no es compatible con el turno. Modificala primero.'
+                            : 'La preparación existente no es compatible con el turno. Modificala primero.');
+                    }
+                }
+            }
             $this->verificarLibre(true, $espacio, $inicio, $fin, $editar);
-            if ($editar === null && $minutos > 0) {
-                $this->verificarLibre(true, $espacio, $fin, $fin->modify("+$minutos minutes"), null);
+            if ($editar === null && $minutosPrevios > 0) {
+                $this->verificarLibre(true, $espacio, $inicio->modify("-$minutosPrevios minutes"), $inicio, null);
+            }
+            if ($editar === null && $minutosPosteriores > 0) {
+                $this->verificarLibre(true, $espacio, $fin, $fin->modify("+$minutosPosteriores minutes"), null);
             }
             if ($anterior !== null) {
-                $preparacion = $anterior['ocupacion_preparacion'];
-                if ($preparacion !== null && ((string) $preparacion->espacio->id !== $espacio || $preparacion->inicio < $fin)) {
-                    throw new TurnoNoDisponible('La preparación existente no es compatible con el turno. Modificala primero.');
-                }
                 $ocupacionAnterior = $anterior['espacios'][0] ?? null;
                 if ($ocupacionAnterior !== null && $ocupacionAnterior->inicio < $anterior['turno']->inicio) {
                     if ((string) $ocupacionAnterior->espacio->id !== $espacio || $inicio != $anterior['turno']->inicio) {
@@ -600,12 +660,21 @@ final readonly class AgendaAdministrativa
                 $this->entidades->persist($ocupacion);
             }
             if ($anterior === null) {
-                $preparacion = new PreparacionAgenda();
-                $preparacion->turno = $turno;
-                $preparacion->eliminada = $minutos === 0;
-                $this->entidades->persist($preparacion);
-                if ($minutos > 0) {
-                    $this->ocuparEspacio($recurso, $fin, $fin->modify("+$minutos minutes"), preparacion: $preparacion);
+                if ($minutosPrevios > 0) {
+                    $prepPrevia = new PreparacionAgenda();
+                    $prepPrevia->turno = $turno;
+                    $prepPrevia->tipo = 'previa';
+                    $prepPrevia->eliminada = false;
+                    $this->entidades->persist($prepPrevia);
+                    $this->ocuparEspacio($recurso, $inicio->modify("-$minutosPrevios minutes"), $inicio, preparacion: $prepPrevia);
+                }
+                if ($minutosPosteriores > 0) {
+                    $prepPosterior = new PreparacionAgenda();
+                    $prepPosterior->turno = $turno;
+                    $prepPosterior->tipo = 'posterior';
+                    $prepPosterior->eliminada = false;
+                    $this->entidades->persist($prepPosterior);
+                    $this->ocuparEspacio($recurso, $fin, $fin->modify("+$minutosPosteriores minutes"), preparacion: $prepPosterior);
                 }
             }
             $this->entidades->flush();
@@ -647,13 +716,14 @@ final readonly class AgendaAdministrativa
             $anterior = $this->bloquearEditable($id, $propia, $revision);
             $turno = $anterior['turno'];
             $this->registrarEvento($turno, $autor, 'CANCELADO', self::instantanea($anterior));
-            if ($anterior['ocupacion_preparacion'] !== null) {
-                $this->entidades->remove($anterior['ocupacion_preparacion']);
+            foreach ($anterior['ocupaciones_preparacion'] as $ocupacionPrep) {
+                $this->entidades->remove($ocupacionPrep);
             }
-            $preparacion = $anterior['preparacion'];
-            if ($preparacion !== null && !$preparacion->eliminada) {
-                $preparacion->eliminada = true;
-                ++$preparacion->revision;
+            foreach ($anterior['preparaciones'] as $preparacion) {
+                if (!$preparacion->eliminada) {
+                    $preparacion->eliminada = true;
+                    ++$preparacion->revision;
+                }
             }
             $this->liberar($anterior);
             $turno->canceladoEn = new DateTimeImmutable();
@@ -691,11 +761,16 @@ final readonly class AgendaAdministrativa
                 throw new TurnoNoDisponible('La preparación cambió. Volvé a cargar la agenda.');
             }
             $recurso = $this->bloquearEspacio((string) $ocupacion->espacio->id, false);
-            if (!$eliminar && $inicio < $turno->fin) {
-                throw new InvalidArgumentException('La preparación debe comenzar después del turno.');
+            if (!$eliminar) {
+                if ($preparacion->tipo === 'previa' && $fin > $turno->inicio) {
+                    throw new InvalidArgumentException('La preparación previa debe finalizar antes del inicio del turno.');
+                }
+                if ($preparacion->tipo === 'posterior' && $inicio < $turno->fin) {
+                    throw new InvalidArgumentException('La preparación posterior debe comenzar después del turno.');
+                }
             }
             $this->registrarEvento($turno, $autor, $eliminar ? 'PREP_ELIMINADA' : 'PREP_EDITADA', [
-                'id' => $preparacion->id, 'revision' => $preparacion->revision, 'recurso_id' => $recurso->id,
+                'id' => $preparacion->id, 'tipo' => $preparacion->tipo, 'revision' => $preparacion->revision, 'recurso_id' => $recurso->id,
                 'inicio' => $ocupacion->inicio->format(self::AUDITORIA), 'fin' => $ocupacion->fin->format(self::AUDITORIA),
             ]);
             $this->entidades->remove($ocupacion);
@@ -713,7 +788,7 @@ final readonly class AgendaAdministrativa
      * Bloquea el turno y carga su estado actual. Las ocupaciones, la preparación y la auditoría
      * se leen después del bloqueo para que coincidan con lo que se va a modificar.
      *
-     * @return array{turno: TurnoAdministrativo, profesionales: list<string>, espacios: list<OcupacionRecurso>, ocupaciones_profesionales: list<OcupacionProfesional>, preparacion: ?PreparacionAgenda, ocupacion_preparacion: ?OcupacionRecurso}
+     * @return array{turno: TurnoAdministrativo, profesionales: list<string>, espacios: list<OcupacionRecurso>, ocupaciones_profesionales: list<OcupacionProfesional>, preparaciones: list<PreparacionAgenda>, ocupaciones_preparacion: list<OcupacionRecurso>}
      */
     private function bloquearEditable(string $id, ?string $propia, mixed $revision): array
     {
@@ -730,8 +805,11 @@ final readonly class AgendaAdministrativa
         if ($revision !== $turno->revision) {
             throw new TurnoNoDisponible('El turno cambió. Volvé a cargar la agenda antes de modificarlo.');
         }
-        $preparacion = $this->entidades->createQuery('SELECT p FROM App\Entity\PreparacionAgenda p WHERE p.turno = :turno')
-            ->setParameter('turno', $turno)->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+        $preparaciones = $this->entidades->createQuery('SELECT p FROM App\Entity\PreparacionAgenda p WHERE p.turno = :turno ORDER BY p.id')
+            ->setParameter('turno', $turno)->setHint(Query::HINT_REFRESH, true)->getResult();
+        $ocupacionesPreparacion = $preparaciones === [] ? [] : $this->entidades->createQuery(
+            'SELECT o FROM App\Entity\OcupacionRecurso o WHERE o.preparacion IN (:preparaciones) ORDER BY o.id'
+        )->setParameter('preparaciones', $preparaciones)->setHint(Query::HINT_REFRESH, true)->getResult();
 
         return [
             'turno' => $turno,
@@ -739,9 +817,8 @@ final readonly class AgendaAdministrativa
             'espacios' => $this->entidades->createQuery('SELECT o FROM App\Entity\OcupacionRecurso o WHERE o.turno = :turno ORDER BY o.id')
                 ->setParameter('turno', $turno)->setHint(Query::HINT_REFRESH, true)->getResult(),
             'ocupaciones_profesionales' => $ocupacionesProfesionales,
-            'preparacion' => $preparacion,
-            'ocupacion_preparacion' => $preparacion === null ? null : $this->entidades->createQuery('SELECT o FROM App\Entity\OcupacionRecurso o WHERE o.preparacion = :preparacion')
-                ->setParameter('preparacion', $preparacion)->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult(),
+            'preparaciones' => $preparaciones,
+            'ocupaciones_preparacion' => $ocupacionesPreparacion,
         ];
     }
 
@@ -805,8 +882,24 @@ final readonly class AgendaAdministrativa
         $ocupacion = static fn (OcupacionRecurso $o): array => [
             'recurso_id' => $o->espacio->id, 'inicio' => $fecha($o->inicio), 'fin' => $fecha($o->fin),
         ];
-        $preparacion = $anterior['preparacion'];
-        $ocupacionPreparacion = $anterior['ocupacion_preparacion'];
+        $ocupacionPorPrep = [];
+        foreach ($anterior['ocupaciones_preparacion'] as $o) {
+            if ($o->preparacion !== null) {
+                $ocupacionPorPrep[(string) $o->preparacion->id] = $o;
+            }
+        }
+        $preparaciones = [];
+        $preparacionPrincipal = null;
+        foreach ($anterior['preparaciones'] as $prep) {
+            $oc = $ocupacionPorPrep[(string) $prep->id] ?? null;
+            $item = [
+                'id' => $prep->id, 'tipo' => $prep->tipo, 'revision' => $prep->revision, 'eliminada' => $prep->eliminada,
+            ] + ($oc === null ? ['recurso_id' => null, 'inicio' => null, 'fin' => null] : $ocupacion($oc));
+            $preparaciones[] = $item;
+            if ($preparacionPrincipal === null || $prep->tipo === 'posterior') {
+                $preparacionPrincipal = $item;
+            }
+        }
 
         return [
             'id' => $turno->id, 'servicio_id' => $turno->servicioId, 'servicio_nombre' => $turno->servicioNombre,
@@ -819,11 +912,8 @@ final readonly class AgendaAdministrativa
             'ocupaciones_profesionales' => array_map(static fn (OcupacionProfesional $o): array => [
                 'profesional_id' => (int) $o->profesional->id(), 'inicio' => $fecha($o->inicio), 'fin' => $fecha($o->fin),
             ], $anterior['ocupaciones_profesionales']),
-            'preparacion' => $preparacion === null ? null : [
-                'id' => $preparacion->id, 'revision' => $preparacion->revision, 'eliminada' => $preparacion->eliminada,
-            ] + ($ocupacionPreparacion === null
-                ? ['recurso_id' => null, 'inicio' => null, 'fin' => null]
-                : $ocupacion($ocupacionPreparacion)),
+            'preparacion' => $preparacionPrincipal,
+            'preparaciones' => $preparaciones,
         ];
     }
 
@@ -850,11 +940,43 @@ final readonly class AgendaAdministrativa
         // La hidratación escalar simple no aplica el tipo json; la de arrays sí.
         $politica = $this->entidades->createQuery('SELECT p.valor AS valor FROM App\Entity\PoliticaReserva p WHERE p.clave = :clave')
             ->setParameter('clave', self::POLITICA)->getOneOrNullResult()['valor'] ?? null;
-        if ($politica !== null && ($politica['modo'] ?? null) !== 'por_servicio') {
-            unset($politica['servicios']);
+        if ($politica === null) {
+            return null;
+        }
+        $esPredeterminado = ($politica['modo'] ?? null) === 'predeterminado';
+        $politica['minutos'] = $esPredeterminado ? 0 : (int) ($politica['minutos'] ?? 0);
+        $politica['minutos_previos'] = $esPredeterminado ? 0 : (int) ($politica['minutos_previos'] ?? 0);
+        $politica['minutos_posteriores'] = $politica['minutos'];
+        if (($politica['modo'] ?? null) !== 'por_servicio') {
+            unset($politica['servicios'], $politica['servicios_previos']);
+        } else {
+            $politica['servicios'] = (array) ($politica['servicios'] ?? []);
+            $politica['servicios_previos'] = (array) ($politica['servicios_previos'] ?? []);
         }
 
         return $politica;
+    }
+
+    /** @return array{0: int, 1: int} [minutosPrevios, minutosPosteriores] */
+    private static function tiemposPreparacion(?array $politica, string $servicio): array
+    {
+        if ($politica === null || ($politica['modo'] ?? null) === 'predeterminado') {
+            return [0, 0];
+        }
+        $previoGeneral = (int) ($politica['minutos_previos'] ?? 0);
+        $posteriorGeneral = (int) ($politica['minutos'] ?? 0);
+        if (($politica['modo'] ?? null) === 'general') {
+            return [$previoGeneral, $posteriorGeneral];
+        }
+
+        $previos = array_key_exists($servicio, $politica['servicios_previos'] ?? [])
+            ? (int) $politica['servicios_previos'][$servicio]
+            : $previoGeneral;
+        $posteriores = array_key_exists($servicio, $politica['servicios'] ?? [])
+            ? (int) $politica['servicios'][$servicio]
+            : $posteriorGeneral;
+
+        return [$previos, $posteriores];
     }
 
     /**

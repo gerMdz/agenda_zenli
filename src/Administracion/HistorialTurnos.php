@@ -291,21 +291,29 @@ final readonly class HistorialTurnos
         }
 
         $preparacionesPorTurno = [];
+        $preparacionPrincipalPorTurno = [];
         foreach ($this->conexion->fetchAllAssociative(
             <<<'SQL'
-                SELECT p.turno_id::text AS turno_id, p.eliminada, o.recurso_id::text AS recurso_id, o.inicio, o.fin
+                SELECT p.id::text AS id, p.turno_id::text AS turno_id, p.tipo, p.eliminada, o.recurso_id::text AS recurso_id, o.inicio, o.fin
                 FROM preparaciones_agenda p
                 LEFT JOIN ocupaciones_recursos o ON o.preparacion_id = p.id
                 WHERE p.turno_id = ANY(?::bigint[])
+                ORDER BY p.id
                 SQL,
             [$lista],
         ) as $fila) {
-            $preparacionesPorTurno[$fila['turno_id']] = [
+            $item = [
+                'id' => $fila['id'],
+                'tipo' => $fila['tipo'],
                 'eliminada' => (bool) $fila['eliminada'],
                 'recurso_id' => $fila['recurso_id'],
                 'inicio' => $fila['inicio'],
                 'fin' => $fila['fin'],
             ];
+            $preparacionesPorTurno[$fila['turno_id']][$fila['id']] = $item;
+            if (!isset($preparacionPrincipalPorTurno[$fila['turno_id']]) || $fila['tipo'] === 'posterior') {
+                $preparacionPrincipalPorTurno[$fila['turno_id']] = $item;
+            }
         }
 
         $actuales = [];
@@ -321,7 +329,8 @@ final readonly class HistorialTurnos
                 'sena_importe_centavos' => $turno['sena_importe_centavos'],
                 'profesionales' => $profesionalesPorTurno[$id] ?? [],
                 'espacios' => $espaciosPorTurno[$id] ?? [],
-                'preparacion' => $preparacionesPorTurno[$id] ?? null,
+                'preparacion' => $preparacionPrincipalPorTurno[$id] ?? null,
+                'preparaciones' => $preparacionesPorTurno[$id] ?? [],
             ];
         }
 
@@ -506,19 +515,38 @@ final readonly class HistorialTurnos
             if ($evento['tipo'] !== 'PREP_EDITADA') {
                 continue;
             }
-            if (isset($eventosPrep[$pos + 1])) {
-                $siguientePrep[$indice] = $eventosPrep[$pos + 1][1]['estado_anterior'];
-                continue;
-            }
+            $prepId = isset($evento['estado_anterior']['id']) ? (string) $evento['estado_anterior']['id'] : null;
             $encontrada = null;
-            for ($j = $indice + 1, $total = count($eventos); $j < $total; ++$j) {
-                $prepPosterior = $eventos[$j]['estado_anterior']['preparacion'] ?? null;
-                if (is_array($prepPosterior) && isset($prepPosterior['inicio'], $prepPosterior['fin'])) {
-                    $encontrada = $prepPosterior;
+            for ($k = $pos + 1, $totalPrep = count($eventosPrep); $k < $totalPrep; ++$k) {
+                $cand = $eventosPrep[$k][1]['estado_anterior'];
+                $candId = isset($cand['id']) ? (string) $cand['id'] : null;
+                if ($prepId === null || $candId === null || $candId === $prepId) {
+                    $encontrada = $cand;
                     break;
                 }
             }
-            $siguientePrep[$indice] = $encontrada ?? $actual['preparacion'];
+            if ($encontrada === null) {
+                for ($j = $indice + 1, $total = count($eventos); $j < $total; ++$j) {
+                    $listaPrep = $eventos[$j]['estado_anterior']['preparaciones'] ?? null;
+                    if (is_array($listaPrep) && $prepId !== null) {
+                        foreach ($listaPrep as $p) {
+                            if (is_array($p) && isset($p['id']) && (string) $p['id'] === $prepId && isset($p['inicio'], $p['fin'])) {
+                                $encontrada = $p;
+                                break 2;
+                            }
+                        }
+                    }
+                    $prepPosterior = $eventos[$j]['estado_anterior']['preparacion'] ?? null;
+                    if (is_array($prepPosterior) && isset($prepPosterior['inicio'], $prepPosterior['fin'])
+                        && ($prepId === null || !isset($prepPosterior['id']) || (string) $prepPosterior['id'] === $prepId)) {
+                        $encontrada = $prepPosterior;
+                        break;
+                    }
+                }
+            }
+            $siguientePrep[$indice] = $encontrada
+                ?? ($prepId !== null ? ($actual['preparaciones'][$prepId] ?? null) : null)
+                ?? $actual['preparacion'];
         }
 
         foreach ($eventos as $indice => $evento) {
@@ -588,16 +616,21 @@ final readonly class HistorialTurnos
                     '_orden' => $orden,
                 ];
             } elseif ($tipo === 'PREP_EDITADA') {
+                $etiquetaPrep = match ($ant['tipo'] ?? null) {
+                    'previa' => 'Preparación previa',
+                    'posterior' => 'Preparación posterior',
+                    default => 'Preparación',
+                };
                 $rangoAntes = self::rangoHoraMendoza($ant['inicio'] ?? null, $ant['fin'] ?? null);
                 $prepDespues = $siguientePrep[$indice] ?? null;
                 $rangoDespues = is_array($prepDespues) ? self::rangoHoraMendoza($prepDespues['inicio'] ?? null, $prepDespues['fin'] ?? null) : null;
                 $resumen = $rangoAntes !== null && $rangoDespues !== null
-                    ? "Preparación cambiada de $rangoAntes a $rangoDespues"
-                    : ($rangoAntes !== null ? "Preparación editada (antes $rangoAntes)" : 'Preparación editada');
+                    ? "$etiquetaPrep cambiada de $rangoAntes a $rangoDespues"
+                    : ($rangoAntes !== null ? "$etiquetaPrep editada (antes $rangoAntes)" : "$etiquetaPrep editada");
                 $linea[] = [
                     'id' => 'evento-'.$evento['id'],
                     'tipo' => 'PREP_EDITADA',
-                    'etiqueta' => 'Preparación',
+                    'etiqueta' => $etiquetaPrep,
                     'resumen' => $resumen,
                     'cambios' => [$resumen],
                     'cambio_sena' => false,
@@ -606,12 +639,17 @@ final readonly class HistorialTurnos
                     '_orden' => $orden,
                 ];
             } elseif ($tipo === 'PREP_ELIMINADA') {
+                $etiquetaPrep = match ($ant['tipo'] ?? null) {
+                    'previa' => 'Preparación previa',
+                    'posterior' => 'Preparación posterior',
+                    default => 'Preparación',
+                };
                 $rangoAntes = self::rangoHoraMendoza($ant['inicio'] ?? null, $ant['fin'] ?? null);
-                $resumen = $rangoAntes !== null ? "Preparación eliminada (era $rangoAntes)" : 'Preparación eliminada';
+                $resumen = $rangoAntes !== null ? "$etiquetaPrep eliminada (era $rangoAntes)" : "$etiquetaPrep eliminada";
                 $linea[] = [
                     'id' => 'evento-'.$evento['id'],
                     'tipo' => 'PREP_ELIMINADA',
-                    'etiqueta' => 'Preparación',
+                    'etiqueta' => $etiquetaPrep,
                     'resumen' => $resumen,
                     'cambios' => [$resumen],
                     'cambio_sena' => false,

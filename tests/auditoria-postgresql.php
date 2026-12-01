@@ -254,6 +254,36 @@ verificar($est === 200 && count($soloCancelados['eventos']) === 1 && $soloCancel
 [$est, $porPeriodo] = $ana->pedir('GET', '/api/admin/auditoria/turnos?por=turno&desde=2099-06-01&hasta=2099-06-07');
 verificar($est === 200 && count($porPeriodo['cancelados']) === 1 && $porPeriodo['cancelados'][0]['cancelado_por'] === 'Laura' && $porPeriodo['cancelados'][0]['sena_pagada'] === true, 'La consulta por período de turno incluye cancelados con autora y seña.');
 
+// Verificar auditoría de preparación previa y posterior individual por servicio.
+verificar($ana->pedir('PUT', '/api/admin/agenda/preparacion', [
+    'servicio' => (string) $servId, 'minutos_previos' => 10, 'minutos_posteriores' => 15, 'activar_por_servicio' => true,
+])[0] === 200, 'Ana configura tiempos previos y posteriores para el servicio.');
+[$est, $creadoDoble] = $ana->pedir('POST', '/api/admin/agenda/turnos', [
+    'cliente' => 'Camila Previa',
+    'servicio' => (string) $servId,
+    'espacio' => $espacioId,
+    'profesionales' => [$proProfId],
+    'inicio' => '2099-06-05T10:00',
+    'duracion' => 60,
+    'sena_pagada' => false,
+    'sena_importe_centavos' => null,
+]);
+verificar($est === 201, 'Ana crea turno con preparación previa y posterior.');
+$turnoDobleId = $creadoDoble['id'];
+[$est, $agendaDoble] = $laura->pedir('GET', '/api/admin/agenda?fecha=2099-06-05');
+$prepsDoble = $agendaDoble['preparaciones'] ?? [];
+$pPrevia = array_values(array_filter($prepsDoble, static fn (array $p): bool => $p['tipo'] === 'previa'))[0] ?? null;
+$pPosterior = array_values(array_filter($prepsDoble, static fn (array $p): bool => $p['tipo'] === 'posterior'))[0] ?? null;
+verificar($pPrevia !== null && $pPosterior !== null, 'La agenda devuelve preparación previa y posterior con su tipo.');
+verificar($laura->pedir('PUT', '/api/admin/agenda/preparaciones/'.$pPrevia['id'], [
+    'inicio' => '2099-06-05T09:40', 'fin' => '2099-06-05T09:55', 'revision' => 1,
+])[0] === 200, 'Laura edita la preparación previa.');
+verificar($laura->pedir('DELETE', '/api/admin/agenda/preparaciones/'.$pPosterior['id'], ['revision' => 1])[0] === 200, 'Laura elimina la preparación posterior.');
+[$est, $histDoble] = $ana->pedir('GET', "/api/admin/auditoria/turnos/$turnoDobleId");
+verificar($est === 200 && count($histDoble['eventos']) === 3, 'El historial registra creación, edición de previa y eliminación de posterior.');
+verificar($histDoble['eventos'][0]['etiqueta'] === 'Preparación posterior' && str_contains($histDoble['eventos'][0]['resumen'], '11:00–11:15'), 'El historial identifica la eliminación de la preparación posterior.');
+verificar($histDoble['eventos'][1]['etiqueta'] === 'Preparación previa' && str_contains($histDoble['eventos'][1]['resumen'], '09:50–10:00') && str_contains($histDoble['eventos'][1]['resumen'], '09:40–09:55'), 'El historial identifica el cambio de la preparación previa.');
+
 fwrite(STDOUT, "Historial de turnos (señas, ediciones, preparaciones y cancelaciones) verificado.\n");
 
 // 4. Auditoría de accesos y seguridad.

@@ -62,6 +62,20 @@ async function verificarDemo() {
     console.log(`   ✓ ${turnosTexto.length} elementos renderizados en la agenda:`)
     turnosTexto.forEach((t, i) => console.log(`     [${i+1}] ${t}`))
 
+    // 3b. Verificar tarjetas de preparación previa y posterior en la grilla demo
+    const tarjetasPrep = await page.evaluate(() => ({
+      previa: Array.from(document.querySelectorAll('.tarjeta.preparacion.previa')).map(el => el.innerText.trim().replace(/\s+/g, ' ')),
+      posterior: Array.from(document.querySelectorAll('.tarjeta.preparacion:not(.previa)')).map(el => el.innerText.trim().replace(/\s+/g, ' ')),
+    }))
+    console.log('   ✓ Tarjetas de preparación previa:', tarjetasPrep.previa)
+    console.log('   ✓ Tarjetas de preparación posterior:', tarjetasPrep.posterior)
+    if (tarjetasPrep.previa.length < 1 || !tarjetasPrep.previa[0].includes('Prep. previa')) {
+      throw new Error('No se renderizó la tarjeta de preparación previa en la agenda demo')
+    }
+    if (tarjetasPrep.posterior.length < 1 || !tarjetasPrep.posterior[0].includes('Prep. posterior')) {
+      throw new Error('No se renderizó la tarjeta de preparación posterior en la agenda demo')
+    }
+
     // 4. Probar búsqueda en memoria
     console.log('3. Probando búsqueda en memoria (abrir modal)...')
     await page.evaluate(() => {
@@ -160,6 +174,19 @@ async function verificarDemo() {
       throw new Error('El modal de Nuevo turno no precargó la hora 24h al tocar la franja')
     }
 
+    // 9b. Elegir servicio Mixto (id='3') y comprobar resumen de tiempos previos y posteriores
+    await page.select('dialog[aria-labelledby="titulo-turno"] select[required]', '3')
+    await new Promise(r => setTimeout(r, 200))
+    const textoPrepServicio = await page.evaluate(() => {
+      const dlg = document.querySelector('dialog[aria-labelledby="titulo-turno"]')
+      return dlg ? dlg.innerText : ''
+    })
+    const muestraPreviaYPosterior = textoPrepServicio.includes('15 min antes · 20 min después')
+    console.log('   ✓ ¿Modal Nuevo turno muestra "15 min antes · 20 min después" para Mixto?:', muestraPreviaYPosterior ? 'SÍ' : 'NO')
+    if (!muestraPreviaYPosterior) {
+      throw new Error('El modal de Nuevo turno no mostró los tiempos previos y posteriores del servicio')
+    }
+
     // 10. Cambiar dentro del modal a "Horario no disponible" y verificar precarga
     console.log('9. Probando cambio directo a "Horario no disponible" desde el modal...')
     await page.evaluate(() => {
@@ -190,6 +217,72 @@ async function verificarDemo() {
     const turnoAbiertoPorTarjeta = await page.evaluate(() => !!document.querySelector('dialog[aria-labelledby="titulo-turno"]')?.open)
     console.log('   ✓ ¿Tocar una tarjeta existente evita abrir Nuevo turno?:', !turnoAbiertoPorTarjeta ? 'SÍ' : 'NO')
     if (turnoAbiertoPorTarjeta) throw new Error('Tocar una tarjeta existente abrió indebidamente Nuevo turno')
+
+    // 11. Probar configuración de tiempos previos y posteriores por servicio en /admin#servicios
+    console.log('10. Probando configuración por servicio en /admin#servicios...')
+    await page.goto(`${ORIGEN}/admin#servicios`, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.servicio-acciones button', { timeout: 8000 })
+
+    // Guardar configuración previa de preparación para restaurar al finalizar
+    const prepOriginal = await page.evaluate(async () => {
+      const res = await fetch('/api/admin/agenda/configuracion', { credentials: 'same-origin' })
+      const data = await res.json()
+      return data.preparacion || null
+    })
+
+    // Abrir modal de edición del primer servicio
+    await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('.servicio-acciones button')).find(b => b.innerText.includes('Editar'))
+      if (btn) btn.click()
+    })
+    await page.waitForSelector('dialog[aria-labelledby="titulo-editar-servicio"] input[placeholder="Heredar general"]', { timeout: 5000 })
+
+    const camposPrepServicio = await page.evaluate(() => {
+      const dlg = document.querySelector('dialog[aria-labelledby="titulo-editar-servicio"]')
+      const inputs = Array.from(dlg.querySelectorAll('input[placeholder="Heredar general"]'))
+      return { cantidad: inputs.length, texto: dlg.innerText }
+    })
+    console.log('   ✓ Campos previa/posterior en modal de servicio:', camposPrepServicio.cantidad)
+    if (camposPrepServicio.cantidad !== 2 || !camposPrepServicio.texto.includes('Tiempo previo (minutos)') || !camposPrepServicio.texto.includes('Tiempo posterior (minutos)')) {
+      throw new Error('El modal de servicio no mostró los campos de tiempo previo y posterior')
+    }
+
+    // Completar 10 min previos y 15 min posteriores y guardar
+    const inputsPrep = await page.$$('dialog[aria-labelledby="titulo-editar-servicio"] input[placeholder="Heredar general"]')
+    await inputsPrep[0].click({ clickCount: 3 })
+    await inputsPrep[0].type('10')
+    await inputsPrep[1].click({ clickCount: 3 })
+    await inputsPrep[1].type('15')
+    await page.evaluate(() => {
+      const dlg = document.querySelector('dialog[aria-labelledby="titulo-editar-servicio"]')
+      const btn = Array.from(dlg.querySelectorAll('button[type="submit"]')).find(b => b.innerText.includes('Guardar tiempos de preparación'))
+      if (btn) btn.click()
+    })
+    await page.waitForFunction(() => document.body.innerText.includes('10 min previos · 15 min posteriores'), { timeout: 5000 })
+    console.log('   ✓ Tiempos por servicio guardados y reflejados en /admin#servicios (10 min previos · 15 min posteriores).')
+
+    // Restaurar configuración original para dejar el entorno local intacto
+    await page.evaluate(async (original) => {
+      const sesion = await (await fetch('/api/admin/sesion', { credentials: 'same-origin' })).json()
+      const csrf = sesion.csrf || ''
+      const cuerpo = original
+        ? {
+            modo: original.modo || 'predeterminado',
+            minutos: Number(original.minutos ?? 0),
+            minutos_previos: Number(original.minutos_previos ?? 0),
+            minutos_posteriores: Number(original.minutos_posteriores ?? original.minutos ?? 0),
+            servicios: original.servicios || {},
+            servicios_previos: original.servicios_previos || {},
+          }
+        : { modo: 'predeterminado' }
+      await fetch('/api/admin/agenda/preparacion', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Zenli-CSRF': csrf },
+        body: JSON.stringify(cuerpo),
+      })
+    }, prepOriginal)
+    console.log('   ✓ Configuración de preparación local restaurada.')
 
     if (errors.length > 0) {
       console.error('❌ Errores en consola:', errors)

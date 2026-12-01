@@ -69,10 +69,31 @@ const dialogoCuenta = ref(null)
 const accionCuenta = ref('')
 const ajustesAgenda = ref(null)
 const modoPreparacion = ref('')
+const minutosPreparacionPrevios = ref(0)
 const minutosPreparacion = ref('')
 const dialogoPreparacionGeneral = ref(null)
+const editPreparacionPrevia = ref('')
 const editPreparacionMinutos = ref('')
 const preparacionIndividual = computed(() => ajustesAgenda.value?.preparacion?.modo === 'por_servicio')
+function tiemposPreparacionServicio(id) {
+  const prep = ajustesAgenda.value?.preparacion
+  if (!prep || prep.modo === 'predeterminado') return { previos: 0, posteriores: 0 }
+  const generalPrevio = Number(prep.minutos_previos ?? 0)
+  const generalPosterior = Number(prep.minutos ?? 0)
+  if (prep.modo === 'general') return { previos: generalPrevio, posteriores: generalPosterior }
+  return {
+    previos: prep.servicios_previos?.[id] != null ? Number(prep.servicios_previos[id]) : generalPrevio,
+    posteriores: prep.servicios?.[id] != null ? Number(prep.servicios[id]) : generalPosterior,
+  }
+}
+function resumenPreparacionServicio(id) {
+  const { previos, posteriores } = tiemposPreparacionServicio(id)
+  if (!previos && !posteriores) return 'Preparación: 0 min'
+  const partes = []
+  if (previos) partes.push(`${previos} min previos`)
+  if (posteriores) partes.push(`${posteriores} min posteriores`)
+  return `Preparación: ${partes.join(' · ')}`
+}
 const cuenta = ref({ profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false })
 const nombreProfesional = ref('')
 const profesionalEditado = ref(null)
@@ -361,6 +382,7 @@ function guardarPortada(evento) {
 function aplicarConfiguracionAgenda(ajustes) {
   ajustesAgenda.value = ajustes
   modoPreparacion.value = ajustes.preparacion?.modo ?? 'predeterminado'
+  minutosPreparacionPrevios.value = ajustes.preparacion?.minutos_previos ?? 0
   minutosPreparacion.value = ajustes.preparacion?.minutos ?? 0
 }
 
@@ -485,7 +507,11 @@ function abrirPreparacionGeneral() {
 
 function guardarPreparacionAgenda() {
   return ejecutar(async () => {
-    const datos = { modo: modoPreparacion.value, minutos: minutosPreparacion.value }
+    const datos = {
+      modo: modoPreparacion.value,
+      minutos_previos: modoPreparacion.value === 'predeterminado' ? 0 : Number(minutosPreparacionPrevios.value || 0),
+      minutos_posteriores: modoPreparacion.value === 'predeterminado' ? 0 : Number(minutosPreparacion.value || 0),
+    }
     await api('/api/admin/agenda/preparacion', { method: 'PUT', datos })
     aplicarConfiguracionAgenda(await api('/api/admin/agenda/configuracion'))
     dialogoPreparacionGeneral.value.close()
@@ -676,6 +702,7 @@ async function iniciarEdicion(servicio) {
   editDetalle.value = servicio.detalle
   editMinimo.value = servicio.duracion_minima ?? ''
   editProfesionales.value = servicio.profesionales_requeridos ?? ''
+  editPreparacionPrevia.value = ajustesAgenda.value?.preparacion?.servicios_previos?.[servicio.id] ?? ''
   editPreparacionMinutos.value = ajustesAgenda.value?.preparacion?.servicios?.[servicio.id] ?? ''
   editArchivo.value = null
   editEliminarImagen.value = false
@@ -778,10 +805,15 @@ async function guardarPreparacionServicio() {
   try {
     await api('/api/admin/agenda/preparacion', {
       method: 'PUT',
-      datos: { servicio: String(servicioEditando.value.id), minutos: editPreparacionMinutos.value === '' ? null : editPreparacionMinutos.value },
+      datos: {
+        servicio: String(servicioEditando.value.id),
+        minutos_previos: editPreparacionPrevia.value === '' ? null : Number(editPreparacionPrevia.value),
+        minutos_posteriores: editPreparacionMinutos.value === '' ? null : Number(editPreparacionMinutos.value),
+        activar_por_servicio: true,
+      },
     })
     aplicarConfiguracionAgenda(await api('/api/admin/agenda/configuracion'))
-    editarMensaje.value = 'Tiempo de preparación guardado.'
+    editarMensaje.value = 'Tiempos de preparación guardados.'
   } catch (fallo) {
     editarError.value = fallo.message
   } finally {
@@ -1168,12 +1200,16 @@ onBeforeUnmount(() => {
           <section v-show="seccionActiva.id === 'preparacion'" class="panel" aria-labelledby="titulo-seccion-admin">
             <p v-if="resumenAuditoria(ajustesAgenda.preparacion_auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(ajustesAgenda.preparacion_auditoria, true) }}</p>
             <div class="panel-header">
-              <p class="ayuda-preparacion">Tiempo reservado para preparar el espacio después de cada turno.</p>
+              <p class="ayuda-preparacion">Tiempo reservado del espacio antes (recepción y preparación de sala) y después (limpieza y recambio) de cada turno.</p>
               <button type="button" class="secundario" :disabled="ocupado" @click="abrirPreparacionGeneral">Editar preparación</button>
             </div>
-            <p v-if="preparacionIndividual">Individual por servicio · {{ ajustesAgenda.preparacion.minutos }} min como tiempo general.</p>
-            <p v-else>Todos los servicios · {{ ajustesAgenda.preparacion?.minutos ?? 0 }} min.</p>
-            <p v-if="preparacionIndividual">Los tiempos individuales se editan desde <a href="#servicios">Servicios</a>.</p>
+            <p v-if="preparacionIndividual">
+              Individual por servicio · Respaldo general: {{ ajustesAgenda.preparacion?.minutos_previos ?? 0 }} min previos · {{ ajustesAgenda.preparacion?.minutos ?? 0 }} min posteriores.
+            </p>
+            <p v-else>
+              Todos los servicios · {{ ajustesAgenda.preparacion?.minutos_previos ?? 0 }} min previos · {{ ajustesAgenda.preparacion?.minutos ?? 0 }} min posteriores.
+            </p>
+            <p>Los tiempos individuales de cada servicio se pueden editar en cualquier momento desde <a href="#servicios">Servicios</a>.</p>
 
             <dialog ref="dialogoPreparacionGeneral" class="modal-servicio" aria-labelledby="titulo-preparacion-general" @cancel="ocupado && $event.preventDefault()">
               <div class="modal-cabecera">
@@ -1183,15 +1219,21 @@ onBeforeUnmount(() => {
               <p v-if="error" class="error" role="alert">{{ error }}</p>
               <form @submit.prevent="guardarPreparacionAgenda">
                 <fieldset :disabled="ocupado">
-                  <legend>Tiempo de preparación</legend>
-                  <label class="casilla"><input v-model="modoPreparacion" type="radio" value="predeterminado" required> General (0 minutos)</label>
+                  <legend>Tiempos de preparación del espacio</legend>
+                  <label class="casilla"><input v-model="modoPreparacion" type="radio" value="predeterminado" required> Sin preparación (0 min previos · 0 min posteriores)</label>
                   <label class="casilla"><input v-model="modoPreparacion" type="radio" value="general" required> Todos iguales</label>
                   <label class="casilla"><input v-model="modoPreparacion" type="radio" value="por_servicio" required> Individual por servicio</label>
                 </fieldset>
-                <label v-if="modoPreparacion !== 'predeterminado'" class="fila-preparacion">
-                  <span>{{ modoPreparacion === 'general' ? 'Todos los servicios' : 'Servicios sin preparación individual' }}</span>
-                  <span class="minutos-preparacion"><input v-model.number="minutosPreparacion" type="number" min="0" max="1440" :disabled="ocupado" required> <span>min</span></span>
-                </label>
+                <template v-if="modoPreparacion !== 'predeterminado'">
+                  <label class="fila-preparacion">
+                    <span>{{ modoPreparacion === 'general' ? 'Tiempo previo (antes del turno)' : 'Previo general (servicios sin ajuste propio)' }}</span>
+                    <span class="minutos-preparacion"><input v-model.number="minutosPreparacionPrevios" type="number" min="0" max="1440" :disabled="ocupado" required> <span>min</span></span>
+                  </label>
+                  <label class="fila-preparacion">
+                    <span>{{ modoPreparacion === 'general' ? 'Tiempo posterior (después del turno)' : 'Posterior general (servicios sin ajuste propio)' }}</span>
+                    <span class="minutos-preparacion"><input v-model.number="minutosPreparacion" type="number" min="0" max="1440" :disabled="ocupado" required> <span>min</span></span>
+                  </label>
+                </template>
                 <div class="acciones-formulario">
                   <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="dialogoPreparacionGeneral.close()">Cancelar</button>
                   <button type="submit" class="boton-formulario boton-formulario--guardar" :disabled="ocupado || !modoPreparacion">Guardar preparación</button>
@@ -1224,8 +1266,8 @@ onBeforeUnmount(() => {
                     <span v-else class="badge sin-imagen">sin imagen</span>
                   </template>
                   <template v-else>
-                    <small v-if="servicio.duracion_minima == null || servicio.profesionales_requeridos == null">Configuración de agenda incompleta</small>
-                    <small v-else>Mínimo {{ servicio.duracion_minima }} min · Profesionales: {{ servicio.profesionales_requeridos }}</small>
+                    <small v-if="servicio.duracion_minima == null || servicio.profesionales_requeridos == null">Configuración de agenda incompleta · {{ resumenPreparacionServicio(servicio.id) }}</small>
+                    <small v-else>Mínimo {{ servicio.duracion_minima }} min · Profesionales: {{ servicio.profesionales_requeridos }} · {{ resumenPreparacionServicio(servicio.id) }}</small>
                   </template>
                   <small v-if="resumenAuditoria(servicio.auditoria)" class="meta-auditoria">{{ resumenAuditoria(servicio.auditoria) }}</small>
                 </div>
@@ -1303,13 +1345,21 @@ onBeforeUnmount(() => {
             <small>Sin estos datos el servicio no puede agendarse. La duración mínima es informativa; se pueden elegir las cuatro duraciones.</small>
             <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar configuración de agenda</button>
           </form>
-          <form v-if="!serviciosEnPortada && preparacionIndividual" class="formulario-servicio configuracion-modal" @submit.prevent="guardarPreparacionServicio">
-            <h3>Preparación después del turno</h3>
-            <label>Tiempo individual (minutos)
-              <input v-model.number="editPreparacionMinutos" type="number" min="0" max="1440" :disabled="ocupado">
+          <form v-if="!serviciosEnPortada" class="formulario-servicio configuracion-modal" @submit.prevent="guardarPreparacionServicio">
+            <h3>Tiempos previos y posteriores del espacio</h3>
+            <label>Tiempo previo (minutos)
+              <input v-model.number="editPreparacionPrevia" type="number" min="0" max="1440" placeholder="Heredar general" :disabled="ocupado">
             </label>
-            <small>Si queda vacío, se usa el tiempo general ({{ ajustesAgenda.preparacion.minutos }} min).</small>
-            <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar tiempo de preparación</button>
+            <label>Tiempo posterior (minutos)
+              <input v-model.number="editPreparacionMinutos" type="number" min="0" max="1440" placeholder="Heredar general" :disabled="ocupado">
+            </label>
+            <small v-if="preparacionIndividual">
+              Si algún campo queda vacío, usa el respaldo general ({{ ajustesAgenda?.preparacion?.minutos_previos ?? 0 }} min previos · {{ ajustesAgenda?.preparacion?.minutos ?? 0 }} min posteriores).
+            </small>
+            <small v-else>
+              Actualmente todos los servicios usan la regla general ({{ ajustesAgenda?.preparacion?.minutos_previos ?? 0 }} min previos · {{ ajustesAgenda?.preparacion?.minutos ?? 0 }} min posteriores). Al guardar aquí se activará el modo individual por servicio.
+            </small>
+            <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar tiempos de preparación</button>
           </form>
           <div class="modal-pie"><button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="cancelarEdicion">Cancelar</button></div>
             </template>
