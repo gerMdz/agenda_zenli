@@ -63,9 +63,9 @@ const marcas = computed(() => Array.from({ length: escala.value.horas }, (_, ind
   String(escala.value.desde / 60 + index).padStart(2, '0') + ':00',
 ))
 const hayJornada = computed(() => columnas.value.some(dia => dia.jornada.length))
-const tipo = turno => turno.bloqueado ? 'bloqueo' : turno.esPreparacion ? (turno.tipoPreparacion === 'previa' ? 'preparacion previa' : 'preparacion') : turno.equipo_incompleto ? 'equipo' : 'turno'
-const titulo = turno => turno.bloqueado ? 'No disponible' : turno.esPreparacion ? (turno.tipoPreparacion === 'previa' ? 'Prep. previa' : 'Prep. posterior') : turno.cliente
-const detalle = turno => turno.bloqueado ? turno.profesionales : turno.esPreparacion ? turno.espacio : turno.servicio
+const tipo = turno => turno.esBloqueoEspacio ? 'bloqueo bloqueo-espacio' : turno.bloqueado ? 'bloqueo' : turno.esPreparacion ? (turno.tipoPreparacion === 'previa' ? 'preparacion previa' : 'preparacion') : turno.equipo_incompleto ? 'equipo' : 'turno'
+const titulo = turno => turno.esBloqueoEspacio ? 'Espacio bloqueado' : turno.bloqueado ? 'No disponible' : turno.esPreparacion ? (turno.tipoPreparacion === 'previa' ? 'Prep. previa' : 'Prep. posterior') : turno.cliente
+const detalle = turno => turno.esBloqueoEspacio ? (turno.motivo ? `${turno.espacio} · ${turno.motivo}` : turno.espacio) : turno.bloqueado ? turno.profesionales : turno.esPreparacion ? turno.espacio : turno.servicio
 
 function tramosSinAtencion(franjas) {
   if (franjas === null) return []
@@ -146,7 +146,11 @@ function alTocarCarril(dia, evento) {
         <span class="jornada-label">Todo el día</span>
         <div v-for="dia in columnas" :key="'jornada-' + dia.clave" class="jornada">
           <button v-for="turno in dia.jornada" :key="turno.id" type="button" class="bloqueo tarjeta-jornada"
-            :disabled="ocupado" @click="emit('ver-turno', dia.clave, turno.id)">No disponible · {{ turno.profesionales }}</button>
+            :class="{ 'bloqueo-espacio': turno.esBloqueoEspacio }"
+            :disabled="ocupado" @click="emit('ver-turno', dia.clave, turno.id)">
+            <template v-if="turno.esBloqueoEspacio">Espacio bloqueado · {{ turno.espacio }}<template v-if="turno.motivo"> ({{ turno.motivo }})</template></template>
+            <template v-else>No disponible · {{ turno.profesionales }}</template>
+          </button>
         </div>
       </template>
       <div class="horas"><span v-for="marca in marcas" :key="marca">{{ marca }}</span></div>
@@ -234,6 +238,7 @@ function alTocarCarril(dia, evento) {
 .tarjeta.breve { grid-auto-flow: column; justify-content: start; gap: .18rem; align-items: baseline; }
 .tarjeta.breve small { display: none; }
 .bloqueo { background: #f4dddd; border-color: #ddafb1; border-left-color: #ad6265; color: #602d32; }
+.bloqueo.bloqueo-espacio { background: #f7e4cd; border-color: #deb688; border-left-color: #a35a1d; color: #5c310d; }
 .preparacion { background: #e9e2ee; border-color: #ccbbd6; border-left-color: #88679d; color: #453553; }
 .preparacion.previa { background: #e3ecf5; border-color: #b7cce0; border-left-color: #4f7ea8; color: #26435e; }
 .equipo { background: #f9eac0; border-color: #d9bb78; border-left-color: #a17428; color: #624613; }

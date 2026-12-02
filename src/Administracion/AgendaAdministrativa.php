@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Administracion;
 
 use App\Agenda\TurnoNoDisponible;
+use App\Entity\Bloqueo;
 use App\Entity\Espacio;
 use App\Entity\EventoTurnoAdministrativo;
 use App\Entity\OcupacionProfesional;
@@ -141,6 +142,17 @@ final readonly class AgendaAdministrativa
             WHERE b.gestionHorarios = true AND b.inicio < :hasta AND b.fin > :desde
             DQL.($propia === null ? '' : ' AND p.id = :propia').' ORDER BY b.inicio, b.id', $periodo, $propia));
 
+        $bloqueosEspacios = array_map(static fn (array $b): array => [
+            'id' => (string) $b['id'], 'inicio' => $b['inicio']->format(DATE_ATOM), 'fin' => $b['fin']->format(DATE_ATOM),
+            'espacio_id' => (string) $b['espacio_id'], 'espacio' => $b['espacio'], 'motivo' => $b['motivo'],
+            'todo_el_dia' => $medianoche($b['inicio']) && $medianoche($b['fin']),
+        ], $this->consulta(<<<'DQL'
+            SELECT b.id AS id, b.inicio AS inicio, b.fin AS fin, b.motivo AS motivo, e.id AS espacio_id, e.nombre AS espacio
+            FROM App\Entity\Bloqueo b JOIN b.espacio e
+            WHERE e.activo = true AND b.inicio < :hasta AND b.fin > :desde
+            ORDER BY b.inicio, b.id
+            DQL, $periodo, null));
+
         $filas = $this->consulta(<<<DQL
             SELECT pa.id AS id, pa.tipo AS tipo, t.id AS turno_id, e.id AS espacio_id, e.nombre AS espacio, o.inicio AS inicio, o.fin AS fin,
                    pa.revision AS revision
@@ -189,6 +201,7 @@ final readonly class AgendaAdministrativa
             'preparaciones' => $preparaciones,
             'turnos' => $turnos,
             'bloqueos' => $bloqueos,
+            'bloqueos_espacios' => $bloqueosEspacios,
             'feriados' => $this->entidades->getConnection()->fetchFirstColumn(
                 "SELECT to_char(fecha, 'YYYY-MM-DD') FROM feriados_agenda WHERE activo AND fecha BETWEEN ? AND ? ORDER BY fecha",
                 [$dia->format('Y-m-d'), $ultimo->format('Y-m-d')],
@@ -331,35 +344,46 @@ final readonly class AgendaAdministrativa
                 'id' => (string) $p['id'], 'nombre' => $p['nombre'], 'tiene_cuenta' => $p['usuario'] === null ? 0 : 1,
                 'admin' => $p['roles'] !== null && UsuarioInterno::rolesAdministrativos($p['roles']) ? 1 : 0,
             ], $profesionales),
-            'espacios' => $this->espacios(true),
+            'espacios' => $this->espacios(true, true),
             'preparacion' => $this->preparacion(),
             'preparacion_auditoria' => $this->auditoriaPreparacion(),
         ];
     }
 
-    private function espacios(bool $conAuditoria = false): array
+    private function espacios(bool $conAuditoria = false, bool $incluirInactivos = false): array
     {
         $columnas = 'e.id AS id, e.nombre AS nombre, e.detalle AS detalle';
         if ($conAuditoria) {
-            $columnas .= ', e.creadoPor AS creado_por, e.creadoEn AS creado_en, e.actualizadoPor AS actualizado_por, e.actualizadoEn AS actualizado_en';
+            $columnas .= ', e.activo AS activo, e.creadoPor AS creado_por, e.creadoEn AS creado_en, e.actualizadoPor AS actualizado_por, e.actualizadoEn AS actualizado_en';
         }
-        $filas = $this->entidades->createQuery("SELECT $columnas FROM App\\Entity\\Espacio e WHERE e.activo = true ORDER BY e.nombre, e.id")
+        $filtro = $incluirInactivos ? '' : ' WHERE e.activo = true';
+        $orden = $incluirInactivos ? 'e.activo DESC, e.nombre ASC, e.id ASC' : 'e.nombre ASC, e.id ASC';
+        $filas = $this->entidades->createQuery("SELECT $columnas FROM App\\Entity\\Espacio e$filtro ORDER BY $orden")
             ->getArrayResult();
         if (!$conAuditoria) {
             return array_map(static fn (array $e): array => ['id' => (string) $e['id']] + $e, $filas);
         }
-        $autores = new NombresAutores($this->entidades->getConnection());
+        $conexion = $this->entidades->getConnection();
+        $autores = new NombresAutores($conexion);
         $ids = [];
         foreach ($filas as $e) {
             $ids[] = $e['creado_por'];
             $ids[] = $e['actualizado_por'];
         }
         $mapa = $autores->resolver($ids);
+        $bloqueosPorEspacio = [];
+        foreach ($conexion->fetchAllAssociative(
+            'SELECT recurso_id::text AS recurso_id, COUNT(*)::int AS total FROM bloqueos WHERE recurso_id IS NOT NULL AND fin > now() GROUP BY recurso_id',
+        ) as $fila) {
+            $bloqueosPorEspacio[$fila['recurso_id']] = (int) $fila['total'];
+        }
 
         return array_map(static fn (array $e): array => [
             'id' => (string) $e['id'],
             'nombre' => $e['nombre'],
             'detalle' => $e['detalle'],
+            'activo' => (bool) $e['activo'],
+            'bloqueos_activos' => $bloqueosPorEspacio[(string) $e['id']] ?? 0,
             'auditoria' => $autores->auditoria($e['creado_por'], $e['creado_en'], $e['actualizado_por'], $e['actualizado_en'], $mapa),
         ], $filas);
     }
@@ -402,6 +426,194 @@ final readonly class AgendaAdministrativa
         $espacio->actualizadoPor = $autor;
         $espacio->actualizadoEn = $ahora;
         $this->entidades->flush();
+    }
+
+    public function cambiarEstadoEspacio(string $id, bool $activo, ?string $autor = null): void
+    {
+        $id = self::id($id);
+        TransaccionEntidades::ejecutar($this->entidades, function () use ($id, $activo, $autor): void {
+            // Bloquea la fila del espacio en `recursos` (mismo orden que cargar/confirmar/modificarPreparacion).
+            $espacio = $this->bloquearEspacio($id, false) ?? throw new HttpException(404, 'El espacio no existe.');
+            if (!$activo) {
+                $conexion = $this->entidades->getConnection();
+                $ocupacion = $conexion->fetchAssociative(<<<'SQL'
+                    SELECT COALESCE(t.inicio, s.inicio, o.inicio) AS turno_inicio
+                    FROM ocupaciones_recursos o
+                    LEFT JOIN turnos_administrativos t ON t.id = o.turno_admin_id
+                    LEFT JOIN reserva_sesiones s ON s.id = o.sesion_id
+                    WHERE o.recurso_id = ? AND o.fin > statement_timestamp()
+                    ORDER BY o.inicio LIMIT 1
+                    SQL, [$id]);
+                if ($ocupacion !== false) {
+                    $fecha = (new DateTimeImmutable($ocupacion['turno_inicio']))
+                        ->setTimezone(new DateTimeZone(self::ZONA))->format('d/m/Y H:i');
+                    throw new TurnoNoDisponible("El espacio tiene turnos o preparaciones en curso o futuros (el próximo es el $fecha). Movelos o cancelalos antes de desactivarlo.");
+                }
+            }
+            $espacio->activo = $activo;
+            $espacio->actualizadoPor = $autor;
+            $espacio->actualizadoEn = new DateTimeImmutable();
+        });
+    }
+
+    public function bloqueosEspacio(string $id): array
+    {
+        $id = self::id($id);
+        $espacio = $this->entidades->createQuery('SELECT e FROM App\Entity\Espacio e WHERE e.id = :id')
+            ->setParameter('id', $id)->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+        if (!$espacio instanceof Espacio) {
+            throw new HttpException(404, 'El espacio no existe.');
+        }
+        $filas = $this->entidades->createQuery(<<<'DQL'
+            SELECT b.id AS id, b.inicio AS inicio, b.fin AS fin, b.motivo AS motivo,
+                   b.creadoPor AS creado_por, b.creadoEn AS creado_en
+            FROM App\Entity\Bloqueo b
+            WHERE b.espacio = :id
+            ORDER BY b.inicio DESC, b.id DESC
+            DQL)->setParameter('id', $id)->setMaxResults(100)->getArrayResult();
+
+        $autores = new NombresAutores($this->entidades->getConnection());
+        $mapa = $autores->resolver(array_column($filas, 'creado_por'));
+        $zona = new DateTimeZone(self::ZONA);
+        $ahora = new DateTimeImmutable();
+
+        return [
+            'espacio' => [
+                'id' => (string) $espacio->id,
+                'nombre' => $espacio->nombre,
+                'activo' => $espacio->activo,
+            ],
+            'bloqueos' => array_map(static function (array $b) use ($zona, $ahora, $mapa): array {
+                $inicioLocal = $b['inicio']->setTimezone($zona);
+                $finLocal = $b['fin']->setTimezone($zona);
+                $todoElDia = $inicioLocal->format('H:i:s.u') === '00:00:00.000000'
+                    && $finLocal->format('H:i:s.u') === '00:00:00.000000'
+                    && $finLocal->format('Y-m-d') === $inicioLocal->modify('+1 day')->format('Y-m-d');
+                $horaFin = $todoElDia || $finLocal->format('Y-m-d') > $inicioLocal->format('Y-m-d')
+                    ? '24:00'
+                    : $finLocal->format('H:i');
+
+                return [
+                    'id' => (string) $b['id'],
+                    'fecha' => $inicioLocal->format('Y-m-d'),
+                    'inicio' => $b['inicio']->format(DATE_ATOM),
+                    'fin' => $b['fin']->format(DATE_ATOM),
+                    'todo_el_dia' => $todoElDia,
+                    'hora_inicio' => $inicioLocal->format('H:i'),
+                    'hora_fin' => $horaFin,
+                    'motivo' => $b['motivo'],
+                    'pasado' => $b['fin'] <= $ahora,
+                    'creado_por' => $b['creado_por'] === null ? null : ($mapa[(string) $b['creado_por']] ?? null),
+                    'creado_en' => $b['creado_en']?->format(DATE_ATOM),
+                ];
+            }, $filas),
+        ];
+    }
+
+    public function agregarBloqueoEspacio(string $id, array $datos, ?string $autor = null): string
+    {
+        $id = self::id($id);
+        $fecha = self::fecha($datos['fecha'] ?? null, 'Y-m-d');
+        $todoElDia = $datos['todo_el_dia'] ?? false;
+        if (!is_bool($todoElDia)) {
+            throw new InvalidArgumentException('Indicá si el bloqueo abarca todo el día.');
+        }
+        $zona = new DateTimeZone(self::ZONA);
+        if ($todoElDia) {
+            $inicio = $fecha;
+            $fin = $fecha->modify('+1 day');
+        } else {
+            $horaInicio = self::horaBloqueo($datos['hora_inicio'] ?? null, false);
+            $horaFin = self::horaBloqueo($datos['hora_fin'] ?? null, true);
+            if ($horaFin <= $horaInicio) {
+                throw new InvalidArgumentException('La hora de fin debe ser posterior al inicio.');
+            }
+            $inicio = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $fecha->format('Y-m-d').' '.$horaInicio, $zona);
+            $fin = str_starts_with($horaFin, '24:')
+                ? $fecha->modify('+1 day')
+                : DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $fecha->format('Y-m-d').' '.$horaFin, $zona);
+            if ($inicio === false || $fin === false) {
+                throw new InvalidArgumentException('Ingresá horarios válidos para el bloqueo.');
+            }
+        }
+        $motivo = $datos['motivo'] ?? '';
+        if (!is_string($motivo) || preg_match('/\A[^\x00]{0,200}\z/u', trim($motivo)) !== 1) {
+            throw new InvalidArgumentException('El motivo del bloqueo puede tener hasta 200 caracteres.');
+        }
+        $motivoLimpio = trim($motivo);
+
+        return TransaccionEntidades::ejecutar($this->entidades, function () use ($id, $inicio, $fin, $motivoLimpio, $autor, $zona): string {
+            $espacio = $this->bloquearEspacio($id, false) ?? throw new HttpException(404, 'El espacio no existe.');
+            if (!$espacio->activo) {
+                throw new InvalidArgumentException('Solo podés bloquear espacios activos.');
+            }
+            $conexion = $this->entidades->getConnection();
+            $conflicto = $conexion->fetchAssociative(<<<'SQL'
+                SELECT COALESCE(t.inicio, s.inicio, o.inicio) AS turno_inicio
+                FROM ocupaciones_recursos o
+                LEFT JOIN turnos_administrativos t ON t.id = o.turno_admin_id
+                LEFT JOIN reserva_sesiones s ON s.id = o.sesion_id
+                WHERE o.recurso_id = ? AND o.fin > ? AND o.inicio < ?
+                ORDER BY o.inicio LIMIT 1
+                SQL, [$id, $inicio->format(DATE_ATOM), $fin->format(DATE_ATOM)]);
+            if ($conflicto !== false) {
+                $fechaConflicto = (new DateTimeImmutable($conflicto['turno_inicio']))
+                    ->setTimezone($zona)->format('d/m/Y H:i');
+                throw new TurnoNoDisponible("Ya hay un turno o preparación el $fechaConflicto en este espacio. Movelo o cancelalo antes de bloquearlo.");
+            }
+            $superpuesto = $conexion->fetchOne(
+                'SELECT 1 FROM bloqueos WHERE recurso_id = ? AND fin > ? AND inicio < ? LIMIT 1',
+                [$id, $inicio->format(DATE_ATOM), $fin->format(DATE_ATOM)],
+            );
+            if ($superpuesto !== false) {
+                throw new TurnoNoDisponible('Ya existe un bloqueo de este espacio en ese horario.');
+            }
+            $bloqueo = new Bloqueo();
+            $bloqueo->espacio = $espacio;
+            $bloqueo->inicio = $inicio;
+            $bloqueo->fin = $fin;
+            $bloqueo->motivo = $motivoLimpio === '' ? null : $motivoLimpio;
+            $bloqueo->creadoPor = $autor;
+            $bloqueo->creadoEn = new DateTimeImmutable();
+            $bloqueo->gestionHorarios = false;
+            $this->entidades->persist($bloqueo);
+            $this->entidades->flush();
+
+            return (string) $bloqueo->id;
+        });
+    }
+
+    public function eliminarBloqueoEspacio(string $bloqueoId): string
+    {
+        $bloqueoId = self::id($bloqueoId);
+
+        return TransaccionEntidades::ejecutar($this->entidades, function () use ($bloqueoId): string {
+            $bloqueo = $this->entidades->createQuery('SELECT b FROM App\Entity\Bloqueo b WHERE b.id = :id AND b.espacio IS NOT NULL')
+                ->setParameter('id', $bloqueoId)->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+            if (!$bloqueo instanceof Bloqueo || $bloqueo->espacio === null) {
+                throw new HttpException(404, 'El bloqueo del espacio no existe.');
+            }
+            $espacioId = (string) $bloqueo->espacio->id;
+            $this->entidades->remove($bloqueo);
+
+            return $espacioId;
+        });
+    }
+
+    private static function horaBloqueo(mixed $valor, bool $permitirMedianoche): string
+    {
+        if (!is_string($valor)) {
+            throw new InvalidArgumentException('Ingresá horarios válidos para el bloqueo.');
+        }
+        if ($permitirMedianoche && in_array($valor, ['24:00', '24:00:00'], true)) {
+            return '24:00:00';
+        }
+        if (preg_match('/\A(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?\z/', $valor) !== 1) {
+            throw new InvalidArgumentException('Ingresá horarios válidos en formato de 24 horas.');
+        }
+
+        return strlen($valor) === 5 ? $valor.':00' : $valor;
     }
 
     public function guardarPreparacion(array $datos, ?string $autor = null): void

@@ -24,7 +24,10 @@ const contenidoPrincipal = ref(null)
 async function actualizarSeccion() {
   seccionActiva.value = seccionDeUrl()
   if (seccionActiva.value.id !== 'portada') dialogoPortada.value?.close()
-  if (seccionActiva.value.id !== 'espacios') dialogoEspacio.value?.close()
+  if (seccionActiva.value.id !== 'espacios') {
+    dialogoEspacio.value?.close()
+    dialogoBloqueosEspacio.value?.close()
+  }
   await nextTick()
   contenidoPrincipal.value?.focus({ preventScroll: true })
   window.scrollTo({ top: 0, behavior: 'instant' })
@@ -104,6 +107,9 @@ const dialogoEspacio = ref(null)
 const espacioEditado = ref(null)
 const espacioNombre = ref('')
 const espacioDetalle = ref('')
+const dialogoBloqueosEspacio = ref(null)
+const bloqueosEspacioActual = ref(null)
+const nuevoBloqueoEspacio = ref({ fecha: '', todo_el_dia: false, hora_inicio: '09:00', hora_fin: '12:00', motivo: '' })
 const profesionalHorario = ref('')
 const horarioProfesional = ref(null)
 const dialogoHorario = ref(null)
@@ -141,10 +147,11 @@ const editDetalle = ref('')
 const editMinimo = ref('')
 const editProfesionales = ref('')
 const editEspaciosIds = ref([])
-const espaciosActivosIds = computed(() => new Set((ajustesAgenda.value?.espacios ?? []).map(item => item.id)))
+const espaciosActivos = computed(() => (ajustesAgenda.value?.espacios ?? []).filter(item => item.activo !== false))
+const espaciosActivosIds = computed(() => new Set(espaciosActivos.value.map(item => item.id)))
 function resumenEspaciosServicio(servicio) {
   const ids = servicio.espacios_ids ?? []
-  const activos = ajustesAgenda.value?.espacios ?? []
+  const activos = espaciosActivos.value
   if (!ids.length) return activos.length > 1 ? 'Espacios: todos' : ''
   const mapa = new Map(activos.map(item => [item.id, item.nombre]))
   const nombres = ids.map(id => mapa.get(id)).filter(Boolean)
@@ -634,6 +641,59 @@ function guardarEspacio() {
     })
     dialogoEspacio.value?.close()
     mensaje.value = id ? 'Espacio actualizado.' : 'Espacio creado.'
+  })
+}
+
+function cambiarEstadoEspacio(espacio) {
+  const activar = !espacio.activo
+  if (!activar && !window.confirm(`¿Desactivar el espacio «${espacio.nombre}»? No se podrá elegir en nuevos turnos mientras esté inactivo.`)) return
+  return ejecutar(async () => {
+    ajustesAgenda.value = await api(`/api/admin/agenda/espacios/${espacio.id}/estado`, {
+      method: 'PUT',
+      datos: { activo: activar },
+    })
+    mensaje.value = activar ? 'Espacio reactivado.' : 'Espacio desactivado.'
+  })
+}
+
+function abrirBloqueosEspacio(espacio) {
+  return ejecutar(async () => {
+    bloqueosEspacioActual.value = await api(`/api/admin/agenda/espacios/${espacio.id}/bloqueos`)
+    nuevoBloqueoEspacio.value = {
+      fecha: fechaMendoza.format(new Date()),
+      todo_el_dia: false,
+      hora_inicio: '09:00',
+      hora_fin: '12:00',
+      motivo: '',
+    }
+    await nextTick()
+    dialogoBloqueosEspacio.value?.showModal()
+  })
+}
+
+function agregarBloqueoEspacio() {
+  const espacioId = bloqueosEspacioActual.value?.espacio?.id
+  if (!espacioId) return
+  return ejecutar(async () => {
+    const { fecha, todo_el_dia, hora_inicio, hora_fin, motivo } = nuevoBloqueoEspacio.value
+    bloqueosEspacioActual.value = await api(`/api/admin/agenda/espacios/${espacioId}/bloqueos`, {
+      method: 'POST',
+      datos: { fecha, todo_el_dia, hora_inicio, hora_fin, motivo },
+    })
+    nuevoBloqueoEspacio.value.motivo = ''
+    ajustesAgenda.value = await api('/api/admin/agenda/configuracion')
+    mensaje.value = 'Bloqueo de espacio guardado.'
+  })
+}
+
+function eliminarBloqueoEspacio(bloqueo) {
+  if (!window.confirm('¿Quitar este bloqueo del espacio?')) return
+  return ejecutar(async () => {
+    bloqueosEspacioActual.value = await api(`/api/admin/agenda/espacios/bloqueos/${bloqueo.id}`, {
+      method: 'DELETE',
+    })
+    ajustesAgenda.value = await api('/api/admin/agenda/configuracion')
+    mensaje.value = 'Bloqueo eliminado.'
   })
 }
 
@@ -1202,9 +1262,17 @@ onBeforeUnmount(() => {
               <button type="button" :disabled="ocupado" @click="editarEspacio()">+ Nuevo espacio</button>
             </div>
             <ul class="lista">
-              <li v-for="espacio in ajustesAgenda.espacios" :key="espacio.id">
-                <div><strong>{{ espacio.nombre }}</strong><small v-if="espacio.detalle">{{ espacio.detalle }}</small><small v-if="resumenAuditoria(espacio.auditoria)" class="meta-auditoria">{{ resumenAuditoria(espacio.auditoria) }}</small></div>
-                <button type="button" class="secundario" :disabled="ocupado" @click="editarEspacio(espacio)">Editar</button>
+              <li v-for="espacio in ajustesAgenda.espacios" :key="espacio.id" :class="{ 'espacio-inactivo': !espacio.activo }">
+                <div>
+                  <strong>{{ espacio.nombre }}<span v-if="!espacio.activo" class="badge sin-imagen">Inactivo</span><span v-else-if="espacio.bloqueos_activos > 0" class="badge badge-aviso">{{ espacio.bloqueos_activos }} {{ espacio.bloqueos_activos === 1 ? 'bloqueo activo' : 'bloqueos activos' }}</span></strong>
+                  <small v-if="espacio.detalle">{{ espacio.detalle }}</small>
+                  <small v-if="resumenAuditoria(espacio.auditoria)" class="meta-auditoria">{{ resumenAuditoria(espacio.auditoria) }}</small>
+                </div>
+                <div class="acciones">
+                  <button type="button" class="secundario" :disabled="ocupado" @click="abrirBloqueosEspacio(espacio)">Bloqueos</button>
+                  <button type="button" class="secundario" :disabled="ocupado" @click="editarEspacio(espacio)">Editar</button>
+                  <button type="button" class="secundario" :disabled="ocupado" @click="cambiarEstadoEspacio(espacio)">{{ espacio.activo ? 'Desactivar' : 'Reactivar' }}</button>
+                </div>
               </li>
             </ul>
             <dialog ref="dialogoEspacio" class="modal-servicio" aria-labelledby="titulo-dialogo-espacio"
@@ -1222,6 +1290,61 @@ onBeforeUnmount(() => {
                   <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">{{ espacioEditado ? 'Guardar cambios' : 'Crear espacio' }}</button>
                 </div>
               </form>
+            </dialog>
+
+            <dialog ref="dialogoBloqueosEspacio" class="modal-servicio" aria-labelledby="titulo-bloqueos-espacio"
+              @close="bloqueosEspacioActual = null; error = ''" @cancel="ocupado && $event.preventDefault()">
+              <template v-if="bloqueosEspacioActual">
+                <div class="modal-cabecera">
+                  <div>
+                    <span class="modal-etiqueta">MANTENIMIENTO DE ESPACIO</span>
+                    <h2 id="titulo-bloqueos-espacio">Bloqueos · {{ bloqueosEspacioActual.espacio.nombre }}</h2>
+                    <p>Bloqueá horarios o días completos para impedir nuevos turnos en este espacio.</p>
+                  </div>
+                  <button type="button" class="cerrar-modal" aria-label="Cerrar bloqueos del espacio" :disabled="ocupado" @click="dialogoBloqueosEspacio.close()">✕</button>
+                </div>
+                <div class="modal-avisos" aria-live="polite">
+                  <p v-if="error" class="error" role="alert">{{ error }}</p>
+                  <p v-if="mensaje" class="mensaje" role="status">{{ mensaje }}</p>
+                </div>
+                <form v-if="bloqueosEspacioActual.espacio.activo" class="formulario-servicio configuracion-modal" @submit.prevent="agregarBloqueoEspacio">
+                  <h3>Agregar bloqueo</h3>
+                  <label>Fecha <input v-model="nuevoBloqueoEspacio.fecha" type="date" :disabled="ocupado" required></label>
+                  <label class="casilla"><input v-model="nuevoBloqueoEspacio.todo_el_dia" type="checkbox" :disabled="ocupado"> Todo el día</label>
+                  <div v-if="!nuevoBloqueoEspacio.todo_el_dia" class="acciones">
+                    <label>Desde (24 h) <EntradaHora v-model="nuevoBloqueoEspacio.hora_inicio" required /></label>
+                    <label>Hasta (24 h) <EntradaHora v-model="nuevoBloqueoEspacio.hora_fin" permitir-medianoche required /></label>
+                  </div>
+                  <label>Motivo (opcional) <input v-model.trim="nuevoBloqueoEspacio.motivo" type="text" maxlength="200" placeholder="Ej.: Pintura, mantenimiento, aire acondicionado" :disabled="ocupado"></label>
+                  <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Agregar bloqueo</button>
+                </form>
+                <p v-else class="vacío">Este espacio está inactivo. Reactivalo para cargar nuevos bloqueos.</p>
+
+                <div class="bloque-passkeys">
+                  <div class="cabecera-passkeys">
+                    <div>
+                      <h3>Bloqueos registrados</h3>
+                      <small v-if="bloqueosEspacioActual.bloqueos.length">Se muestran los últimos {{ bloqueosEspacioActual.bloqueos.length }} bloqueos.</small>
+                    </div>
+                  </div>
+                  <ul v-if="bloqueosEspacioActual.bloqueos.length" class="lista-passkeys">
+                    <li v-for="bloqueo in bloqueosEspacioActual.bloqueos" :key="bloqueo.id" :class="{ 'bloqueo-pasado': bloqueo.pasado }">
+                      <div>
+                        <strong>{{ bloqueo.fecha.split('-').reverse().join('/') }} · {{ bloqueo.todo_el_dia ? 'Todo el día' : `${bloqueo.hora_inicio}–${bloqueo.hora_fin}` }}<span v-if="bloqueo.pasado" class="badge">Pasado</span></strong>
+                        <small v-if="bloqueo.motivo">{{ bloqueo.motivo }}</small>
+                        <small v-if="bloqueo.creado_por || bloqueo.creado_en" class="meta-auditoria">
+                          Cargado<template v-if="bloqueo.creado_por"> por {{ bloqueo.creado_por }}</template><template v-if="bloqueo.creado_en"> el {{ formatearFechaHora(bloqueo.creado_en) }}</template>
+                        </small>
+                      </div>
+                      <button type="button" class="secundario peligro-suave" :disabled="ocupado" @click="eliminarBloqueoEspacio(bloqueo)">Quitar</button>
+                    </li>
+                  </ul>
+                  <p v-else class="vacío">No hay bloqueos registrados para este espacio.</p>
+                </div>
+                <div class="modal-pie">
+                  <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="dialogoBloqueosEspacio.close()">Cerrar</button>
+                </div>
+              </template>
             </dialog>
           </section>
 
@@ -1538,9 +1661,9 @@ onBeforeUnmount(() => {
             <label>Nombre <input id="edit-nombre" v-model="editNombre" type="text" maxlength="100" :disabled="ocupado" required></label>
             <label>Tiempo mínimo (minutos) <input v-model.number="editMinimo" type="number" min="1" :disabled="ocupado"></label>
             <label>Cantidad mínima de profesionales <input v-model.number="editProfesionales" type="number" min="1" :disabled="ocupado"></label>
-            <fieldset v-if="(ajustesAgenda?.espacios ?? []).length" class="fieldset-espacios">
+            <fieldset v-if="espaciosActivos.length" class="fieldset-espacios">
               <legend>Espacios habilitados</legend>
-              <label v-for="espacio in ajustesAgenda.espacios" :key="espacio.id" class="casilla">
+              <label v-for="espacio in espaciosActivos" :key="espacio.id" class="casilla">
                 <input v-model="editEspaciosIds" type="checkbox" :value="espacio.id" :disabled="ocupado">
                 <span>{{ espacio.nombre }}<small v-if="espacio.detalle"> · {{ espacio.detalle }}</small></span>
               </label>
@@ -1647,6 +1770,8 @@ small { font-size: .79rem; color: #526255; }
 .servicio-acciones button.peligro { background: #75271f; border-color: #75271f; }
 .badge { display: inline-block; font-size: .7rem; padding: .1rem .4rem; border-radius: .3rem; background: #e4efdf; color: #194832; margin-left: .3rem; }
 .badge.sin-imagen { background: #f9e3df; color: #75271f; }
+.badge.badge-aviso { background: #faebd4; color: #6e4410; }
+.espacio-inactivo, .bloqueo-pasado { opacity: .65; }
 .formulario-servicio { margin-top: 1.25rem; }
 .formulario-servicio textarea { min-width: 0; width: 100%; padding: .62rem .7rem; border: 1px solid #aaab98; border-radius: .4rem; background: #fffdf7; color: #15372a; font: inherit; resize: vertical; }
 .avisos-servicios { display: contents; }

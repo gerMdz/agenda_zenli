@@ -105,6 +105,60 @@ final readonly class AgendaAdministrativaController
         return $this->respuesta($this->agenda->configuracion(), $id === null ? 201 : 200);
     }
 
+    #[Route('/espacios/{id}/estado', requirements: ['id' => '[1-9][0-9]{0,17}'], methods: ['PUT'])]
+    public function cambiarEstadoEspacio(Request $peticion, string $id): JsonResponse
+    {
+        try {
+            $activo = $peticion->toArray()['activo'] ?? null;
+            if (!is_bool($activo)) {
+                throw new InvalidArgumentException('Indicá si el espacio queda activo o inactivo.');
+            }
+            $this->agenda->cambiarEstadoEspacio($id, $activo, $this->sesion->actual()['id']);
+        } catch (JsonException|InvalidArgumentException $error) {
+            return $this->respuesta(['error' => $error instanceof JsonException ? 'Revisá los datos del espacio.' : $error->getMessage()], 422);
+        } catch (TurnoNoDisponible $error) {
+            return $this->respuesta(['error' => $error->getMessage()], 409);
+        } catch (HttpException $error) {
+            return $this->respuesta(['error' => $error->getMessage()], $error->getStatusCode());
+        }
+
+        return $this->respuesta($this->agenda->configuracion());
+    }
+
+    #[Route('/espacios/{id}/bloqueos', requirements: ['id' => '[1-9][0-9]{0,17}'], methods: ['GET', 'POST'])]
+    public function bloqueosEspacio(Request $peticion, string $id): JsonResponse
+    {
+        try {
+            if ($peticion->isMethod('POST')) {
+                $this->agenda->agregarBloqueoEspacio($id, $peticion->toArray(), $this->sesion->actual()['id']);
+
+                return $this->respuesta($this->agenda->bloqueosEspacio($id), 201);
+            }
+
+            return $this->respuesta($this->agenda->bloqueosEspacio($id));
+        } catch (JsonException|InvalidArgumentException $error) {
+            return $this->respuesta(['error' => $error instanceof JsonException ? 'Revisá los datos del bloqueo.' : $error->getMessage()], 422);
+        } catch (TurnoNoDisponible $error) {
+            return $this->respuesta(['error' => $error->getMessage()], 409);
+        } catch (HttpException $error) {
+            return $this->respuesta(['error' => $error->getMessage()], $error->getStatusCode());
+        }
+    }
+
+    #[Route('/espacios/bloqueos/{id}', requirements: ['id' => '[1-9][0-9]{0,17}'], methods: ['DELETE'])]
+    public function eliminarBloqueoEspacio(string $id): JsonResponse
+    {
+        try {
+            $espacioId = $this->agenda->eliminarBloqueoEspacio($id);
+        } catch (InvalidArgumentException $error) {
+            return $this->respuesta(['error' => $error->getMessage()], 422);
+        } catch (HttpException $error) {
+            return $this->respuesta(['error' => $error->getMessage()], $error->getStatusCode());
+        }
+
+        return $this->respuesta($this->agenda->bloqueosEspacio($espacioId));
+    }
+
     #[Route('/preparacion', methods: ['PUT'])]
     public function guardarPreparacion(Request $peticion): JsonResponse
     {

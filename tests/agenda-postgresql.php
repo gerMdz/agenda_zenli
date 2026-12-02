@@ -707,3 +707,137 @@ try {
     $conexion->executeStatement('UPDATE recursos SET activo = true WHERE id = 102');
 }
 fwrite(STDOUT, "PostgreSQL: restricción de espacios habilitados por servicio verificada.\n");
+
+// Desactivar / reactivar espacios y bloqueos de espacio por mantenimiento
+try {
+    $interna->cambiarEstadoEspacio('102', false, '101');
+    throw new RuntimeException('No debe permitir desactivar un espacio con turnos futuros.');
+} catch (TurnoNoDisponible $error) {
+    verificar(str_contains($error->getMessage(), 'turnos o preparaciones'), 'Debe explicar que el espacio tiene turnos o preparaciones pendientes.');
+}
+verificar((bool) $conexion->fetchOne('SELECT activo FROM recursos WHERE id = 102') === true, 'El espacio con turnos futuros debe seguir activo.');
+
+$interna->guardarEspacio(['nombre' => 'Sala Mantenimiento', 'detalle' => 'Para pruebas de estado y bloqueos'], null, '101');
+$espacioMantId = (string) $conexion->fetchOne("SELECT id FROM recursos WHERE nombre = 'Sala Mantenimiento'");
+verificar($espacioMantId !== '', 'Debe crearse el espacio de prueba.');
+
+$interna->cambiarEstadoEspacio($espacioMantId, false, '101');
+verificar(!in_array($espacioMantId, array_column($interna->consultar('2099-06-25')['espacios'], 'id'), true), 'El espacio inactivo no debe aparecer en consultar().');
+$espacioEnConfig = array_values(array_filter(
+    $interna->configuracion()['espacios'],
+    static fn (array $e): bool => $e['id'] === $espacioMantId,
+))[0] ?? null;
+verificar($espacioEnConfig !== null && $espacioEnConfig['activo'] === false, 'configuracion() debe listar el espacio inactivo con activo = false.');
+try {
+    $interna->cargar([
+        'cliente' => 'Turno en inactivo', 'servicio' => '102', 'espacio' => $espacioMantId,
+        'profesionales' => ['104'], 'inicio' => '2099-06-25T10:00', 'duracion' => 60,
+    ], '101');
+    throw new RuntimeException('No debe permitir agendar en un espacio inactivo.');
+} catch (InvalidArgumentException) {
+}
+try {
+    $interna->agregarBloqueoEspacio($espacioMantId, [
+        'fecha' => '2099-06-25', 'todo_el_dia' => false, 'hora_inicio' => '10:00', 'hora_fin' => '12:00',
+    ], '101');
+    throw new RuntimeException('No debe permitir bloquear un espacio inactivo.');
+} catch (InvalidArgumentException) {
+}
+
+$interna->cambiarEstadoEspacio($espacioMantId, true, '101');
+verificar(in_array($espacioMantId, array_column($interna->consultar('2099-06-25')['espacios'], 'id'), true), 'Al reactivar el espacio vuelve a aparecer en consultar().');
+
+// Bloqueo de espacio rechazado si se superpone con un turno existente en espacio 102 (2099-06-22 10:00-10:45)
+try {
+    $interna->agregarBloqueoEspacio('102', [
+        'fecha' => '2099-06-22', 'todo_el_dia' => false, 'hora_inicio' => '09:30', 'hora_fin' => '11:00', 'motivo' => 'Pintura',
+    ], '101');
+    throw new RuntimeException('No debe permitir bloquear un espacio si ya tiene un turno o preparación.');
+} catch (TurnoNoDisponible) {
+}
+
+$bloqueoParcialId = $interna->agregarBloqueoEspacio($espacioMantId, [
+    'fecha' => '2099-06-25', 'todo_el_dia' => false, 'hora_inicio' => '10:00', 'hora_fin' => '12:00', 'motivo' => 'Pintura y aire',
+], '101');
+$bloqueoDiaId = $interna->agregarBloqueoEspacio($espacioMantId, [
+    'fecha' => '2099-06-26', 'todo_el_dia' => true, 'motivo' => 'Mantenimiento general',
+], '101');
+
+// Bloqueo superpuesto en el mismo espacio debe rechazarse
+try {
+    $interna->agregarBloqueoEspacio($espacioMantId, [
+        'fecha' => '2099-06-25', 'todo_el_dia' => false, 'hora_inicio' => '11:00', 'hora_fin' => '13:00',
+    ], '101');
+    throw new RuntimeException('No debe permitir bloqueos superpuestos en el mismo espacio.');
+} catch (TurnoNoDisponible) {
+}
+
+$listadoBloqueos = $interna->bloqueosEspacio($espacioMantId);
+verificar(count($listadoBloqueos['bloqueos']) === 2, 'bloqueosEspacio() debe devolver ambos bloqueos registrados.');
+$bloqueosPorId = array_column($listadoBloqueos['bloqueos'], null, 'id');
+verificar(
+    $bloqueosPorId[$bloqueoParcialId]['todo_el_dia'] === false
+    && $bloqueosPorId[$bloqueoParcialId]['hora_inicio'] === '10:00'
+    && $bloqueosPorId[$bloqueoParcialId]['hora_fin'] === '12:00'
+    && $bloqueosPorId[$bloqueoParcialId]['motivo'] === 'Pintura y aire'
+    && $bloqueosPorId[$bloqueoParcialId]['pasado'] === false,
+    'El bloqueo parcial debe conservar horario, motivo y estado vigente.',
+);
+verificar(
+    $bloqueosPorId[$bloqueoDiaId]['todo_el_dia'] === true
+    && $bloqueosPorId[$bloqueoDiaId]['motivo'] === 'Mantenimiento general',
+    'El bloqueo de todo el día debe marcarse correctamente.',
+);
+
+$espacioConConteo = array_values(array_filter(
+    $interna->configuracion()['espacios'],
+    static fn (array $e): bool => $e['id'] === $espacioMantId,
+))[0] ?? null;
+verificar(($espacioConConteo['bloqueos_activos'] ?? 0) === 2, 'configuracion() debe contar los bloqueos activos del espacio.');
+
+$consultaBloqueos = $interna->consultar('2099-06-25', null, '2099-06-26')['bloqueos_espacios'];
+$idsConsultados = array_column($consultaBloqueos, 'id');
+verificar(in_array($bloqueoParcialId, $idsConsultados, true) && in_array($bloqueoDiaId, $idsConsultados, true), 'consultar() debe devolver los bloqueos de espacios activos del período.');
+
+// Un turno en el horario bloqueado debe rechazarse y los huecos deben descontar el bloqueo
+try {
+    $interna->cargar([
+        'cliente' => 'Turno sobre mantenimiento', 'servicio' => '102', 'espacio' => $espacioMantId,
+        'profesionales' => ['104'], 'inicio' => '2099-06-25T10:30', 'duracion' => 60,
+    ], '101');
+    throw new RuntimeException('No debe permitir cargar un turno durante un bloqueo del espacio.');
+} catch (TurnoNoDisponible) {
+}
+
+$huecosParcial = array_column($horarios->disponibilidad('104', '2099-06-25')['espacios'], 'huecos', 'id')[$espacioMantId] ?? [];
+verificar(
+    $horas($huecosParcial) === [['inicio' => '00:00', 'fin' => '10:00'], ['inicio' => '12:00', 'fin' => '00:00']],
+    'disponibilidad() debe descontar el tramo bloqueado del espacio.',
+);
+$dispDiaCompleto = array_column($horarios->disponibilidad('104', '2099-06-26')['espacios'], 'huecos', 'id');
+verificar($dispDiaCompleto[$espacioMantId] === [], 'Un bloqueo de todo el día debe dejar sin huecos a ese espacio.');
+verificar(count($dispDiaCompleto['103'] ?? []) > 0, 'Un bloqueo de espacio no debe bloquear otros espacios activos.');
+
+// eliminarBloqueoEspacio() nunca debe borrar un bloqueo de profesional
+$bloqueoProfId = (string) $conexion->fetchOne('SELECT id FROM bloqueos WHERE profesional_id IS NOT NULL LIMIT 1');
+verificar($bloqueoProfId !== '', 'Debe existir un bloqueo de profesional de prueba.');
+try {
+    $interna->eliminarBloqueoEspacio($bloqueoProfId);
+    throw new RuntimeException('eliminarBloqueoEspacio() no debe eliminar bloqueos de profesionales.');
+} catch (HttpException $error) {
+    verificar($error->getStatusCode() === 404, 'Intentar eliminar un bloqueo de profesional por ruta de espacio debe responder 404.');
+}
+
+$espacioDevuelto = $interna->eliminarBloqueoEspacio($bloqueoParcialId);
+verificar($espacioDevuelto === $espacioMantId, 'eliminarBloqueoEspacio() debe devolver el id del espacio.');
+$interna->cargar([
+    'cliente' => 'Turno tras liberar espacio', 'servicio' => '102', 'espacio' => $espacioMantId,
+    'profesionales' => ['104'], 'inicio' => '2099-06-25T10:30', 'duracion' => 60,
+], '101');
+$espacioTrasBorrar = array_values(array_filter(
+    $interna->configuracion()['espacios'],
+    static fn (array $e): bool => $e['id'] === $espacioMantId,
+))[0] ?? null;
+verificar(($espacioTrasBorrar['bloqueos_activos'] ?? 0) === 1, 'Tras eliminar un bloqueo debe actualizarse el contador bloqueos_activos.');
+fwrite(STDOUT, "PostgreSQL: estado de espacios y bloqueos por mantenimiento verificados.\n");
+

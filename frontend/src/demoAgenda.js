@@ -252,6 +252,7 @@ export function generarDatosDemo(fechaReferencia, usuario) {
     preparaciones,
     turnos,
     bloqueos,
+    bloqueos_espacios: [],
     feriados: [],
     ocupaciones_espacios: [],
   }

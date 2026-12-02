@@ -358,6 +358,24 @@ async function verificarMovil() {
           await new Promise(r => setTimeout(r, 200))
         }
       }
+
+      // En #espacios, abrir el modal de Bloqueos del espacio en 390px
+      if (seccion.hash === 'espacios') {
+        const hayBloqueos = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('.lista button')).some((b) => {
+            const r = b.getBoundingClientRect()
+            return r.width > 0 && r.height > 0 && b.innerText.trim() === 'Bloqueos'
+          }),
+        )
+        if (hayBloqueos) {
+          await tapBotonPorTexto(page, '.lista', 'Bloqueos', true)
+          await page.waitForSelector('dialog[aria-labelledby="titulo-bloqueos-espacio"][open]', { timeout: 4000 })
+          const modalBloqueosEspacioCaja = await verificarModalEnViewport(page, 'dialog[aria-labelledby="titulo-bloqueos-espacio"]', 'Bloqueos del espacio')
+          console.log(`     ✓ Modal Bloqueos del espacio móvil OK (${modalBloqueosEspacioCaja.width}px).`)
+          await page.evaluate(() => document.querySelector('dialog[aria-labelledby="titulo-bloqueos-espacio"]')?.close())
+          await new Promise(r => setTimeout(r, 200))
+        }
+      }
     }
 
     // 9. Resiliencia offline básica en móvil (carga agenda real -> pasa a modo avión)

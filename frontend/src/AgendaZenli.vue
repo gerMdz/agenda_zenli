@@ -364,6 +364,14 @@ const turnosVisibles = computed(() => {
     equipo: [bloqueo.profesional_id],
     bloqueado: true,
   }))
+  const bloqueosEspacios = (datos.value?.bloqueos_espacios ?? []).map(bloqueo => ({
+    ...bloqueo,
+    id: `bloqueo-espacio-${bloqueo.id}`,
+    bloqueoEspacioId: bloqueo.id,
+    equipo: [],
+    bloqueado: true,
+    esBloqueoEspacio: true,
+  }))
   const preparaciones = (datos.value?.preparaciones ?? []).map(item => {
     const tipoPrep = item.tipo === 'previa' ? 'previa' : 'posterior'
     return {
@@ -376,8 +384,8 @@ const turnosVisibles = computed(() => {
       servicio: tipoPrep === 'previa' ? 'Preparación previa del espacio' : 'Preparación posterior del espacio',
     }
   })
-  return [...(datos.value?.turnos ?? []), ...bloqueos, ...preparaciones]
-    .filter(turno => !perfilEnVista.value || turno.equipo.includes(perfilEnVista.value))
+  return [...(datos.value?.turnos ?? []), ...bloqueos, ...bloqueosEspacios, ...preparaciones]
+    .filter(turno => !perfilEnVista.value || turno.esBloqueoEspacio || turno.equipo.includes(perfilEnVista.value))
     .filter(turno => !sinConexion.value || (calendario.format(new Date(turno.inicio)) <= claveDia(periodo.value.fin)
       && calendario.format(new Date(new Date(turno.fin).getTime() - 1)) >= claveDia(periodo.value.inicio)))
     .sort((a, b) => new Date(a.inicio) - new Date(b.inicio))
@@ -426,7 +434,7 @@ function minutosDeFranja(hora) {
 
 function franjasAtencion(clave, semana, turnos) {
   if (!perfilEnVista.value) return null
-  if (turnos.some(turno => turno.bloqueado && turno.todo_el_dia)) return []
+  if (turnos.some(turno => turno.bloqueado && !turno.esBloqueoEspacio && turno.todo_el_dia)) return []
   const horario = horarioHabitual.value
   if (!horario) return null
 
@@ -1364,6 +1372,22 @@ function eliminarPreparacion(item) {
   })
 }
 
+function quitarBloqueoEspacio(turno) {
+  if (!window.confirm(`¿Quitar este bloqueo de ${turno.espacio}?`)) return
+  if (modoDemo.value) {
+    if (datos.value?.bloqueos_espacios) {
+      datos.value.bloqueos_espacios = datos.value.bloqueos_espacios.filter(b => b.id !== turno.bloqueoEspacioId)
+    }
+    aviso.value = 'Bloqueo de espacio eliminado (modo demo).'
+    return
+  }
+  return ejecutar(async () => {
+    await api(`/api/admin/agenda/espacios/bloqueos/${turno.bloqueoEspacioId}`, 'DELETE')
+    await cargarDia()
+    aviso.value = 'Bloqueo de espacio eliminado.'
+  })
+}
+
 function enviarMensaje() {
   return ejecutar(async () => {
     bandeja.value = await api('/api/admin/agenda/mensajes', 'POST', { destinatario: destinatario.value, texto: texto.value })
@@ -1591,6 +1615,7 @@ onMounted(() => {
             <li><i class="muestra-turno"></i> Turno</li>
             <li><i class="muestra-equipo"></i> Equipo incompleto</li>
             <li><i class="muestra-bloqueo"></i> Horario no disponible</li>
+            <li><i class="muestra-bloqueo-espacio"></i> Espacio bloqueado</li>
             <li><i class="muestra-preparacion-previa"></i> Prep. previa</li>
             <li><i class="muestra-preparacion"></i> Prep. posterior</li>
             <li v-if="dias.some(dia => dia.franjasAtencion !== null)"><i class="muestra-sin-atencion"></i> Sin atención</li>
@@ -1635,10 +1660,11 @@ onMounted(() => {
             <button type="button" class="secundario boton-quitar-filtro" @click="filtroJornada = 'todos'">Ver todos ({{ conteoFiltros.todos }})</button>
           </p>
           <ul v-else class="turnos">
-            <li v-for="turno in turnosDiaVisibles" :key="turno.id" :id="`agenda-fila-${turno.id}`" tabindex="-1" :class="{ propio: !turno.bloqueado && esPropio(turno), bloqueado: turno.bloqueado }">
+            <li v-for="turno in turnosDiaVisibles" :key="turno.id" :id="`agenda-fila-${turno.id}`" tabindex="-1" :class="{ propio: !turno.bloqueado && esPropio(turno), bloqueado: turno.bloqueado, 'bloqueo-espacio': turno.esBloqueoEspacio }">
               <strong>{{ horarioVisible(turno) }}</strong>
               <div class="detalle-turno">
-                <span v-if="turno.bloqueado" class="marca-bloqueo">Profesional no disponible</span>
+                <span v-if="turno.esBloqueoEspacio" class="marca-bloqueo">Espacio bloqueado · {{ turno.espacio }}</span>
+                <span v-else-if="turno.bloqueado" class="marca-bloqueo">Profesional no disponible</span>
                 <span v-else-if="turno.esPreparacion">{{ turno.tipoPreparacion === 'previa' ? 'Preparación previa del espacio' : 'Preparación posterior del espacio' }}</span>
                 <span v-else>
                   {{ turno.servicio }} · {{ turno.cliente }}
@@ -1672,12 +1698,14 @@ onMounted(() => {
                 <!-- Para habilitar llamadas directas en el futuro, descomentar la siguiente línea:
                 <a v-if="!sinConexion && turno.cliente_telefono" :href="'tel:' + turno.cliente_telefono" class="boton-telefono-turno" title="Llamar al cliente">Llamar</a>
                 -->
-                <small v-if="turno.esPreparacion">{{ turno.espacio }}</small>
+                <small v-if="turno.esBloqueoEspacio">{{ turno.motivo || 'Espacio fuera de servicio' }}</small>
+                <small v-else-if="turno.esPreparacion">{{ turno.espacio }}</small>
                 <small v-else><template v-if="!turno.bloqueado && datos.espacios.length > 1">{{ turno.espacio }} · </template>{{ turno.profesionales }}</small>
                 <small v-if="!turno.bloqueado && turno.equipo_incompleto" class="marca-bloqueo">⚠ Faltan profesionales por asignar</small>
                 <small v-if="!sinConexion && !turno.bloqueado && !turno.esPreparacion">Seña: {{ turno.sena_pagada ? 'pagada' : 'no pagada' }}<template v-if="turno.sena_importe_centavos != null"> · $ {{ importeVisible(turno.sena_importe_centavos) }}</template></small>
               </div>
-              <a v-if="turno.bloqueado && usuario.admin && !sinConexion" class="enlace-accion" :href="`/admin?profesional=${turno.profesional_id}#horarios-profesionales`">Editar horario no disponible</a>
+              <button v-if="turno.esBloqueoEspacio && usuario.admin && !sinConexion" type="button" class="secundario" :disabled="ocupado" @click="quitarBloqueoEspacio(turno)">Quitar bloqueo</button>
+              <a v-else-if="turno.bloqueado && !turno.esBloqueoEspacio && usuario.admin && !sinConexion" class="enlace-accion" :href="`/admin?profesional=${turno.profesional_id}#horarios-profesionales`">Editar horario no disponible</a>
               <div v-else-if="turno.esPreparacion && turno.editable" class="acciones">
                 <button type="button" :disabled="ocupado" @click="editarPreparacion(turno)">Editar</button>
                 <button type="button" class="secundario" :disabled="ocupado" @click="eliminarPreparacion(turno)">Eliminar</button>
@@ -2259,7 +2287,7 @@ onMounted(() => {
 .leyenda { display: flex; gap: .5rem 1rem; flex-wrap: wrap; padding: 0; list-style: none; font-size: .76rem; }
 .leyenda li { display: inline-flex; align-items: center; gap: .32rem; }
 .leyenda i { width: .9rem; height: .65rem; border-radius: .2rem; }
-.muestra-turno { background: #a9cfae; }.muestra-equipo { background: #e7cb89; }.muestra-bloqueo { background: #deb4b6; }.muestra-preparacion-previa { background: #b7cce0; }.muestra-preparacion { background: #ccbbd6; }
+.muestra-turno { background: #a9cfae; }.muestra-equipo { background: #e7cb89; }.muestra-bloqueo { background: #deb4b6; }.muestra-bloqueo-espacio { background: #deb688; }.muestra-preparacion-previa { background: #b7cce0; }.muestra-preparacion { background: #ccbbd6; }
 .muestra-sin-atencion { background: repeating-linear-gradient(135deg, #f0eee7 0 3px, #d7d4ca 3px 4px); border: 1px solid #cfcbbf; }
 .aviso-ocupacion { margin: 0; padding: .65rem; border: 1px solid #dbb976; border-radius: .4rem; background: #fcf0d4; color: #573b17; }
 .ocupacion-copiada { background: #f5efe3; border: 1px solid #e4dac3; border-radius: .55rem; padding: .65rem .85rem; margin-block: .75rem; }
@@ -2321,6 +2349,7 @@ button:disabled { opacity: .55; }
 .dia-semana { text-align: center; font-size: .8rem; font-weight: 700; }
 .mio { display: inline-block; width: fit-content; border-radius: .25rem; padding: .1rem .25rem; background: #d2ead7; color: #134627; font-weight: 700; }
 .turnos li.bloqueado { background: #f4e8d6; border-left: 4px solid #95642d; padding-left: .5rem; }
+.turnos li.bloqueo-espacio { background: #f9ecdc; border-left-color: #a35a1d; }
 .marca-bloqueo { color: #61411b; font-weight: 700; }
 .detalle-dia { margin-top: 1rem; }
 .cabecera-detalle-dia { margin-top: 1rem; margin-bottom: .4rem; }
