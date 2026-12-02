@@ -285,6 +285,8 @@ final readonly class AgendaAdministrativaController
                 $datos['profesional'] ?? null, $datos['email'] ?? null, $datos['clave'] ?? null,
                 $datos['admin'] ?? false, $datos['nombre'] ?? null, $datos['cuenta_existente'] ?? false,
                 $this->sesion->actual()['id'],
+                $datos['permite_google'] ?? false,
+                $datos['permite_facebook'] ?? false,
             );
         } catch (JsonException) {
             return $this->respuesta(['error' => 'Revisá los datos de la cuenta.'], 422);

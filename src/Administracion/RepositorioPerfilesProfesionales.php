@@ -40,6 +40,7 @@ final readonly class RepositorioPerfilesProfesionales
         // Se leen solo las columnas necesarias: la cuenta interna no se carga completa en memoria.
         $profesionales = $this->entidades->createQuery(<<<'DQL'
             SELECT p.id AS id, p.nombre AS nombre, p.activa AS activa, u.id AS usuario_id, u.email AS email, u.activo AS cuenta_activa, u.roles AS roles,
+                   u.permiteGoogle AS permite_google, u.permiteFacebook AS permite_facebook, u.googleSub AS google_sub, u.facebookId AS facebook_id,
                    p.creadoPor AS creado_por, p.creadoEn AS creado_en, p.actualizadoPor AS actualizado_por, p.actualizadoEn AS actualizado_en
             FROM App\Entity\Profesional p LEFT JOIN p.usuario u ORDER BY p.nombre, p.id
             DQL)->getArrayResult();
@@ -85,6 +86,10 @@ final readonly class RepositorioPerfilesProfesionales
             'usuario_id' => $p['usuario_id'] === null ? null : (string) $p['usuario_id'],
             'email' => $p['email'],
             'cuenta_activa' => $p['cuenta_activa'],
+            'permite_google' => (bool) ($p['permite_google'] ?? false),
+            'permite_facebook' => (bool) ($p['permite_facebook'] ?? false),
+            'google_vinculado' => $p['google_sub'] !== null,
+            'facebook_vinculado' => $p['facebook_id'] !== null,
             'claves_acceso' => $p['usuario_id'] === null ? 0 : ($clavesPorUsuario[(string) $p['usuario_id']] ?? 0),
             'servicios_ids' => $serviciosPorProfesional[(string) $p['id']] ?? [],
             'auditoria' => $autores->auditoria($p['creado_por'], $p['creado_en'], $p['actualizado_por'], $p['actualizado_en'], $mapa),

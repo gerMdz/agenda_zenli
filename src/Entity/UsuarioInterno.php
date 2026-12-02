@@ -26,6 +26,18 @@ class UsuarioInterno
     #[ORM\Column(type: 'boolean')]
     public bool $activo = true;
 
+    #[ORM\Column(name: 'permite_google', type: 'boolean', options: ['default' => false])]
+    public bool $permiteGoogle = false;
+
+    #[ORM\Column(name: 'permite_facebook', type: 'boolean', options: ['default' => false])]
+    public bool $permiteFacebook = false;
+
+    #[ORM\Column(name: 'google_sub', length: 255, unique: true, nullable: true)]
+    public ?string $googleSub = null;
+
+    #[ORM\Column(name: 'facebook_id', length: 255, unique: true, nullable: true)]
+    public ?string $facebookId = null;
+
     #[ORM\Column(name: 'creado_por', type: 'bigint', nullable: true)]
     public int|string|null $creadoPor = null;
 

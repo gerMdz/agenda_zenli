@@ -43,9 +43,10 @@ bash tests/concurrencia-postgresql.sh
 echo "✓ Concurrencia y PostgreSQL OK"
 
 echo ""
-echo "=== 3/9: Seguridad HTTP, Argon2id, CSRF y Sesiones ==="
+echo "=== 3/9: Seguridad HTTP, Argon2id, CSRF, OAuth y Sesiones ==="
 bash tests/seguridad-http.sh
-echo "✓ Seguridad HTTP OK"
+bash tests/oauth-postgresql.sh
+echo "✓ Seguridad HTTP y OAuth OK"
 
 echo ""
 echo "=== 4/9: Auditoría e historial de turnos ==="

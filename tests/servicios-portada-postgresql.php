@@ -182,16 +182,21 @@ try {
 $verificar($portada->consultar()['direccion'] === '', 'Un dato inválido no debe modificar la configuración.');
 fwrite(STDOUT, "Configuración pública verificada.\n");
 
-$conexion->executeStatement("ALTER TABLE usuarios ADD email TEXT, ADD password_hash TEXT, ADD roles JSONB, ADD activo BOOLEAN DEFAULT true, ADD creado_por BIGINT, ADD creado_en TIMESTAMPTZ, ADD actualizado_por BIGINT, ADD actualizado_en TIMESTAMPTZ");
+$conexion->executeStatement("ALTER TABLE usuarios ADD email TEXT, ADD password_hash TEXT, ADD roles JSONB, ADD activo BOOLEAN DEFAULT true, ADD permite_google BOOLEAN NOT NULL DEFAULT FALSE, ADD permite_facebook BOOLEAN NOT NULL DEFAULT FALSE, ADD google_sub VARCHAR(255) UNIQUE, ADD facebook_id VARCHAR(255) UNIQUE, ADD creado_por BIGINT, ADD creado_en TIMESTAMPTZ, ADD actualizado_por BIGINT, ADD actualizado_en TIMESTAMPTZ");
 $conexion->executeStatement("CREATE TABLE profesionales (id BIGINT, usuario_id BIGINT, nombre TEXT, activa BOOLEAN)");
 $hash = password_hash('clave de prueba', PASSWORD_DEFAULT);
 $conexion->executeStatement("UPDATE usuarios SET email = 'admin@example.test', password_hash = ?, roles = '[\"ROLE_ADMIN\"]' WHERE id = 1", [$hash]);
 require __DIR__.'/soporte-seguridad.php';
 $auditoria = auditoriaDePrueba($conexion);
+$limite = new App\Seguridad\LimiteIngresos($conexion);
+$oauth = new App\Seguridad\AccesoOAuth(
+    $conexion, new App\Seguridad\ProveedorUsuarios($conexion), $limite, $auditoria,
+    new App\Seguridad\ClienteCurlOAuth(), 'prod', 'https://zenli.ar', '', '', '', '',
+);
 $controller = new App\Controller\AdministracionController(
     sesionDePrueba(administradoraDePrueba()), $portada, $servicios,
-    new App\Administracion\UsuariosAdministrativos(new App\Repository\UsuariosAdministrativosRepository($entidades, $auditoria), new App\Seguridad\LimiteIngresos($conexion), $auditoria),
-    new Symfony\Bundle\SecurityBundle\Security(new Symfony\Component\DependencyInjection\Container()), $auditoria,
+    new App\Administracion\UsuariosAdministrativos(new App\Repository\UsuariosAdministrativosRepository($entidades, $auditoria), $limite, $auditoria),
+    new Symfony\Bundle\SecurityBundle\Security(new Symfony\Component\DependencyInjection\Container()), $auditoria, $oauth,
 );
 $sesion = new Symfony\Component\HttpFoundation\Session\Session(new Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage());
 $peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/visible', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"visible":false}');

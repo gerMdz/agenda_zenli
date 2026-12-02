@@ -32,10 +32,15 @@ final readonly class UsuariosAdministrativos
     }
 
     /** @param string|null $autor null cuando se crea desde la consola */
-    public function crear(string $email, string $clave, ?string $autor = null): void
-    {
+    public function crear(
+        string $email,
+        string $clave,
+        ?string $autor = null,
+        bool $permiteGoogle = false,
+        bool $permiteFacebook = false,
+    ): void {
         $email = self::normalizarEmail($email);
-        $this->repositorio->crear($email, self::hashClave($clave), $autor);
+        $this->repositorio->crear($email, self::hashClave($clave), $autor, $permiteGoogle, $permiteFacebook);
     }
 
     /** Quita la demora de ingreso de cualquier cuenta. Devuelve false si la cuenta no existe. */
@@ -73,6 +78,8 @@ final readonly class UsuariosAdministrativos
         string $huella,
         ?string $email = null,
         ?bool $admin = null,
+        ?bool $permiteGoogle = null,
+        ?bool $permiteFacebook = null,
     ): bool {
         if ($id === $autor && !$activo) {
             return false;
@@ -83,7 +90,7 @@ final readonly class UsuariosAdministrativos
         $emailNormalizado = $email === null ? null : self::normalizarEmail($email);
         $hash = $clave === '' ? null : self::hashClave($clave);
 
-        return $this->repositorio->actualizar($id, $activo, $hash, $autor, $huella, $emailNormalizado, $admin);
+        return $this->repositorio->actualizar($id, $activo, $hash, $autor, $huella, $emailNormalizado, $admin, $permiteGoogle, $permiteFacebook);
     }
 
     public static function normalizarEmail(string $email): string

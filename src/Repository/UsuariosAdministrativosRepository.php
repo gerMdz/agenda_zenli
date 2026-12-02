@@ -22,7 +22,7 @@ final readonly class UsuariosAdministrativosRepository
     public function listar(): array
     {
         $filas = $this->entidades->createQueryBuilder()
-            ->select('u.id AS id, u.email AS email, u.activo AS activo, u.roles AS roles, p.nombre AS profesional, u.creadoPor AS creado_por, u.creadoEn AS creado_en, u.actualizadoPor AS actualizado_por, u.actualizadoEn AS actualizado_en')
+            ->select('u.id AS id, u.email AS email, u.activo AS activo, u.roles AS roles, u.permiteGoogle AS permite_google, u.permiteFacebook AS permite_facebook, u.googleSub AS google_sub, u.facebookId AS facebook_id, p.nombre AS profesional, u.creadoPor AS creado_por, u.creadoEn AS creado_en, u.actualizadoPor AS actualizado_por, u.actualizadoEn AS actualizado_en')
             ->from(UsuarioInterno::class, 'u')
             ->leftJoin(Profesional::class, 'p', 'WITH', 'p.usuario = u AND p.activa = true')
             ->orderBy('u.email')
@@ -60,20 +60,31 @@ final readonly class UsuariosAdministrativosRepository
             'email' => $fila['email'],
             'activo' => $fila['activo'],
             'admin' => true,
+            'permite_google' => (bool) $fila['permite_google'],
+            'permite_facebook' => (bool) $fila['permite_facebook'],
+            'google_vinculado' => $fila['google_sub'] !== null,
+            'facebook_vinculado' => $fila['facebook_id'] !== null,
             'profesional' => $fila['profesional'],
             'claves_acceso' => $clavesPorUsuario[(string) $fila['id']] ?? 0,
             'auditoria' => $autores->auditoria($fila['creado_por'], $fila['creado_en'], $fila['actualizado_por'], $fila['actualizado_en'], $mapa),
         ], $admins);
     }
 
-    public function crear(string $email, string $hash, ?string $autor = null): void
-    {
-        $this->entidades->getConnection()->transactional(function () use ($email, $hash, $autor): void {
+    public function crear(
+        string $email,
+        string $hash,
+        ?string $autor = null,
+        bool $permiteGoogle = false,
+        bool $permiteFacebook = false,
+    ): void {
+        $this->entidades->getConnection()->transactional(function () use ($email, $hash, $autor, $permiteGoogle, $permiteFacebook): void {
             $ahora = new DateTimeImmutable();
             $usuario = new UsuarioInterno();
             $usuario->email = $email;
             $usuario->passwordHash = $hash;
             $usuario->roles = ['ROLE_ADMIN'];
+            $usuario->permiteGoogle = $permiteGoogle;
+            $usuario->permiteFacebook = $permiteFacebook;
             $usuario->creadoPor = $autor;
             $usuario->creadoEn = $ahora;
             $usuario->actualizadoPor = $autor;
@@ -81,6 +92,9 @@ final readonly class UsuariosAdministrativosRepository
             $this->entidades->persist($usuario);
             $this->entidades->flush();
             $this->auditoria->registrar('CUENTA_CREADA', $usuario->id, $autor);
+            if ($permiteGoogle || $permiteFacebook) {
+                $this->auditoria->registrar('OAUTH_CAMBIADO', $usuario->id, $autor);
+            }
         });
     }
 
@@ -112,8 +126,10 @@ final readonly class UsuariosAdministrativosRepository
         string $huella,
         ?string $email = null,
         ?bool $admin = null,
+        ?bool $permiteGoogle = null,
+        ?bool $permiteFacebook = null,
     ): bool {
-        return $this->entidades->getConnection()->transactional(function () use ($id, $activo, $hash, $autor, $huella, $email, $admin): bool {
+        return $this->entidades->getConnection()->transactional(function () use ($id, $activo, $hash, $autor, $huella, $email, $admin, $permiteGoogle, $permiteFacebook): bool {
             $this->entidades->getConnection()->executeStatement('LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE');
             $usuarioAutor = $this->buscarActualizado($autor);
             if ($usuarioAutor === null || !$usuarioAutor->activo || !$usuarioAutor->esAdministrador()
@@ -145,7 +161,28 @@ final readonly class UsuariosAdministrativosRepository
             }
             if ($email !== null && $email !== $usuario->email) {
                 $usuario->email = $email;
+                // Al cambiar el correo se desvinculan identidades externas previas para evitar accesos heredados.
+                $usuario->googleSub = null;
+                $usuario->facebookId = null;
                 $this->auditoria->registrar('EMAIL_CAMBIADO', $usuario->id, $autor);
+            }
+            $oauthCambiado = false;
+            if ($permiteGoogle !== null && $permiteGoogle !== $usuario->permiteGoogle) {
+                $usuario->permiteGoogle = $permiteGoogle;
+                if (!$permiteGoogle) {
+                    $usuario->googleSub = null;
+                }
+                $oauthCambiado = true;
+            }
+            if ($permiteFacebook !== null && $permiteFacebook !== $usuario->permiteFacebook) {
+                $usuario->permiteFacebook = $permiteFacebook;
+                if (!$permiteFacebook) {
+                    $usuario->facebookId = null;
+                }
+                $oauthCambiado = true;
+            }
+            if ($oauthCambiado) {
+                $this->auditoria->registrar('OAUTH_CAMBIADO', $usuario->id, $autor);
             }
             if ($usuario->activo !== $activo) {
                 $this->auditoria->registrar($activo ? 'CUENTA_ACTIVADA' : 'CUENTA_DESACTIVADA', $usuario->id, $autor);

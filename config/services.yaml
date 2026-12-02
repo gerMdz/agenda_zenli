@@ -1,5 +1,9 @@
 parameters:
     zenli.origen_claves_acceso: 'https://zenli.ar'
+    zenli.oauth_google_client_id: ''
+    zenli.oauth_google_client_secret: ''
+    zenli.oauth_facebook_client_id: ''
+    zenli.oauth_facebook_client_secret: ''
 
 services:
     _defaults:
@@ -17,7 +21,9 @@ services:
 
     App\Seguridad\:
         resource: ../src/Seguridad/
-        exclude: ../src/Seguridad/{UsuarioSesion.php,IngresoRechazado.php}
+        exclude: ../src/Seguridad/{UsuarioSesion.php,IngresoRechazado.php,ErrorOAuth.php}
+
+    App\Seguridad\ClienteHttpOAuth: '@App\Seguridad\ClienteCurlOAuth'
 
     App\Repository\:
         resource: ../src/Repository/

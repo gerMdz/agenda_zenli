@@ -8,6 +8,7 @@ use App\Administracion\ConfiguracionPortada;
 use App\Administracion\SesionAdministrativa;
 use App\Administracion\ServiciosPortada;
 use App\Administracion\UsuariosAdministrativos;
+use App\Seguridad\AccesoOAuth;
 use App\Seguridad\AuditoriaAccesos;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use InvalidArgumentException;
@@ -28,13 +29,18 @@ final readonly class AdministracionController
         private UsuariosAdministrativos $usuarios,
         private Security $seguridad,
         private AuditoriaAccesos $auditoria,
+        private AccesoOAuth $oauth,
     ) {
     }
 
     #[Route('/sesion', methods: ['GET'])]
     public function sesion(): JsonResponse
     {
-        return $this->respuesta(['usuario' => $this->sesion->usuario(), 'csrf' => $this->sesion->token()]);
+        return $this->respuesta([
+            'usuario' => $this->sesion->usuario(),
+            'csrf' => $this->sesion->token(),
+            'proveedores_oauth' => $this->oauth->proveedoresHabilitados(),
+        ]);
     }
 
     /** El autenticador ya validó el ingreso; si llega acá, la sesión es nueva y está autenticada. */
@@ -142,10 +148,12 @@ final readonly class AdministracionController
             $datos = $peticion->toArray();
             $email = $datos['email'] ?? null;
             $clave = $datos['clave'] ?? null;
-            if (!is_string($email) || !is_string($clave)) {
+            $permiteGoogle = $datos['permite_google'] ?? false;
+            $permiteFacebook = $datos['permite_facebook'] ?? false;
+            if (!is_string($email) || !is_string($clave) || !is_bool($permiteGoogle) || !is_bool($permiteFacebook)) {
                 return $this->error('Ingresá el correo y la contraseña.', 422);
             }
-            $this->usuarios->crear($email, $clave, $this->sesion->actual()['id']);
+            $this->usuarios->crear($email, $clave, $this->sesion->actual()['id'], $permiteGoogle, $permiteFacebook);
         } catch (JsonException|InvalidArgumentException $error) {
             return $this->error($error instanceof JsonException ? 'Revisá los datos de la cuenta.' : $error->getMessage(), 422);
         } catch (UniqueConstraintViolationException) {
@@ -165,9 +173,13 @@ final readonly class AdministracionController
             $clave = $datos['clave'] ?? '';
             $email = array_key_exists('email', $datos) ? $datos['email'] : null;
             $admin = array_key_exists('admin', $datos) ? $datos['admin'] : null;
+            $permiteGoogle = array_key_exists('permite_google', $datos) ? $datos['permite_google'] : null;
+            $permiteFacebook = array_key_exists('permite_facebook', $datos) ? $datos['permite_facebook'] : null;
             if (!is_bool($activo) || !is_string($clave)
                 || ($email !== null && !is_string($email))
-                || ($admin !== null && !is_bool($admin))) {
+                || ($admin !== null && !is_bool($admin))
+                || ($permiteGoogle !== null && !is_bool($permiteGoogle))
+                || ($permiteFacebook !== null && !is_bool($permiteFacebook))) {
                 return $this->error('Revisá los datos de la cuenta.', 422);
             }
             if (!$activo && $usuario['id'] === $id) {
@@ -176,7 +188,7 @@ final readonly class AdministracionController
             if ($admin === false && $usuario['id'] === $id) {
                 return $this->error('No podés quitarte tus propios permisos de administración.', 422);
             }
-            if (!$this->usuarios->actualizar($id, $activo, $clave, $usuario['id'], $this->sesion->cuenta()->huella, $email, $admin)) {
+            if (!$this->usuarios->actualizar($id, $activo, $clave, $usuario['id'], $this->sesion->cuenta()->huella, $email, $admin, $permiteGoogle, $permiteFacebook)) {
                 return $this->error('No se pudo actualizar la cuenta. Volvé a ingresar si tu acceso cambió.', 409);
             }
         } catch (JsonException|InvalidArgumentException $error) {

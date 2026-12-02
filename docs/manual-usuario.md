@@ -28,6 +28,13 @@ A partir de ese momento ya podés ingresar sin escribir contraseña desde ese te
 - Podés registrar hasta **10 dispositivos** por cuenta y quitar cualquiera desde el mismo modal (**Quitar acceso → Confirmar retiro**).
 - Si se desactiva tu cuenta o tu perfil profesional desde Administración, el ingreso por huella/PIN deja de funcionar de inmediato y cualquier sesión abierta se cierra.
 
+### Ingresar con Google o Facebook (opcional)
+Si en la pantalla de `/admin` aparecen los botones **Continuar con Google** o **Continuar con Facebook**:
+
+1. Primero, **Administración debe habilitar esa opción** en tu cuenta (al crearla o desde **Profesionales / Cuentas → Editar cuenta → Ingreso externo**).
+2. El correo de tu cuenta de Google o Facebook debe **coincidir exactamente** con tu correo registrado en Zenli.
+3. Si se desactiva tu cuenta, se da de baja tu perfil profesional o se desmarca esa opción desde Administración, el acceso externo deja de funcionar de inmediato.
+
 ### Instalar Agenda Zenli como app en el celular
 Podés agregar un acceso directo con el icono de Zenli a la pantalla de inicio:
 - **Android (Chrome):** abrí el menú **⋮** → **Instalar aplicación** (o **Agregar a la pantalla principal**).

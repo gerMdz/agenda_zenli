@@ -39,6 +39,15 @@ async function actualizarSeccion() {
 
 const usuario = ref(null)
 const csrf = ref('')
+const proveedoresOAuth = ref({ google: false, facebook: false })
+const mensajesErrorOAuth = {
+  cancelado: 'Cancelaste el ingreso externo. Podés volver a intentar o usar tu correo y contraseña.',
+  no_autorizado: 'Esta cuenta externa no está autorizada para ingresar a Zenli. Pedí a administración que habilite Google o Facebook en tu cuenta.',
+  demora: 'Demasiados intentos. Probá nuevamente en unos minutos.',
+  no_configurado: 'El ingreso externo con ese proveedor no está configurado en el servidor.',
+  error_proveedor: 'No se pudo validar el acceso con el proveedor externo. Intentá de nuevo en unos momentos.',
+  invalido: 'La solicitud de ingreso venció o no es válida. Volvé a intentar.',
+}
 const cargando = ref(true)
 const ocupado = ref(false)
 const mensaje = ref('')
@@ -72,6 +81,8 @@ const altaClave = ref('')
 const altaProfesional = ref(false)
 const altaPerfil = ref('')
 const altaNombre = ref('')
+const altaPermiteGoogle = ref(false)
+const altaPermiteFacebook = ref(false)
 const dialogoCuenta = ref(null)
 const accionCuenta = ref('')
 const ajustesAgenda = ref(null)
@@ -101,7 +112,10 @@ function resumenPreparacionServicio(id) {
   if (posteriores) partes.push(`${posteriores} min posteriores`)
   return `Preparación: ${partes.join(' · ')}`
 }
-const cuenta = ref({ profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false })
+const cuenta = ref({
+  profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false,
+  permite_google: false, permite_facebook: false,
+})
 const nombreProfesional = ref('')
 const serviciosProfesional = ref([])
 const profesionalEditado = ref(null)
@@ -113,6 +127,12 @@ function resumenServiciosProfesional(persona) {
     .map(id => servicios.value.find(s => String(s.id) === String(id))?.nombre)
     .filter(Boolean)
   return nombres.length ? nombres.join(', ') : `${ids.length} ${ids.length === 1 ? 'servicio' : 'servicios'}`
+}
+function resumenIngresoExterno(item) {
+  const habilitados = []
+  if (item?.permite_google) habilitados.push('Google')
+  if (item?.permite_facebook) habilitados.push('Facebook')
+  return habilitados.join(' y ')
 }
 const dialogoProfesional = ref(null)
 const accionProfesional = ref('')
@@ -139,6 +159,8 @@ const usuarioEditado = ref(null)
 const editarEmail = ref('')
 const editarActivo = ref(true)
 const editarAdmin = ref(false)
+const editarPermiteGoogle = ref(false)
+const editarPermiteFacebook = ref(false)
 const editarClave = ref('')
 const clavesCuentaEditada = ref([])
 const cargandoClavesCuenta = ref(false)
@@ -212,6 +234,10 @@ async function api(ruta, { method = 'GET', datos } = {}) {
 function aplicarSesion(sesion) {
   usuario.value = sesion.usuario
   csrf.value = sesion.csrf
+  proveedoresOAuth.value = {
+    google: Boolean(sesion.proveedores_oauth?.google),
+    facebook: Boolean(sesion.proveedores_oauth?.facebook),
+  }
   if (!sesion.usuario) {
     cerrarDialogoCuenta()
     cerrarDialogoHorario()
@@ -293,10 +319,21 @@ async function ejecutar(accion) {
 onMounted(async () => {
   document.title = 'Administración · Zenli'
   window.addEventListener('hashchange', actualizarSeccion)
+  const parametros = new URLSearchParams(window.location.search)
+  const codigoOAuth = parametros.get('oauth_error')
+  const mensajeOAuth = codigoOAuth ? (mensajesErrorOAuth[codigoOAuth] || mensajesErrorOAuth.invalido) : ''
+  if (codigoOAuth) {
+    parametros.delete('oauth_error')
+    const consulta = parametros.toString()
+    window.history.replaceState({}, '', `${window.location.pathname}${consulta ? `?${consulta}` : ''}${window.location.hash}`)
+  }
   await ejecutar(async () => {
     await cargarSesion()
     if (usuario.value) await cargarPanel()
   })
+  if (!usuario.value && mensajeOAuth) {
+    error.value = mensajeOAuth
+  }
   cargando.value = false
 })
 
@@ -437,7 +474,12 @@ async function recargarEquipo() {
 
 function crearUsuario() {
   return ejecutar(async () => {
-    const datos = { email: altaEmail.value, clave: altaClave.value }
+    const datos = {
+      email: altaEmail.value,
+      clave: altaClave.value,
+      permite_google: altaPermiteGoogle.value,
+      permite_facebook: altaPermiteFacebook.value,
+    }
     if (altaProfesional.value) {
       await api('/api/admin/agenda/cuentas-profesionales', {
         method: 'POST',
@@ -511,7 +553,10 @@ function crearCuentaProfesional() {
       datos: { ...cuenta.value, profesional: cuenta.value.profesional === 'nueva' ? null : cuenta.value.profesional },
     })
     const vinculo = cuenta.value.cuenta_existente
-    cuenta.value = { profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false }
+    cuenta.value = {
+      profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false,
+      permite_google: false, permite_facebook: false,
+    }
     await recargarEquipo()
     cerrarDialogoProfesional()
     mensaje.value = vinculo ? 'Cuenta vinculada.' : 'Cuenta profesional creada.'
@@ -543,7 +588,10 @@ function cerrarDialogoProfesional() {
   profesionalEditado.value = null
   nombreProfesional.value = ''
   serviciosProfesional.value = []
-  cuenta.value = { profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false }
+  cuenta.value = {
+    profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false,
+    permite_google: false, permite_facebook: false,
+  }
   mostrarClaveProfesional.value = false
   claveCopiada.value = ''
   error.value = ''
@@ -830,6 +878,8 @@ async function abrirDialogoCuenta(cuentaObj = null) {
   editarEmail.value = cuentaObj?.email ?? ''
   editarActivo.value = cuentaObj?.activo ?? true
   editarAdmin.value = Boolean(cuentaObj?.admin)
+  editarPermiteGoogle.value = Boolean(cuentaObj?.permite_google)
+  editarPermiteFacebook.value = Boolean(cuentaObj?.permite_facebook)
   editarClave.value = ''
   await nextTick()
   dialogoCuenta.value.showModal()
@@ -844,6 +894,8 @@ function cerrarDialogoCuenta() {
   usuarioEditado.value = null
   editarEmail.value = ''
   editarAdmin.value = false
+  editarPermiteGoogle.value = false
+  editarPermiteFacebook.value = false
   editarClave.value = ''
   clavesCuentaEditada.value = []
   cargandoClavesCuenta.value = false
@@ -854,6 +906,8 @@ function cerrarDialogoCuenta() {
   altaProfesional.value = false
   altaPerfil.value = ''
   altaNombre.value = ''
+  altaPermiteGoogle.value = false
+  altaPermiteFacebook.value = false
   error.value = ''
 }
 
@@ -867,6 +921,8 @@ function guardarUsuario() {
       activo: editarActivo.value,
       clave: editarClave.value,
       email: editarEmail.value.trim(),
+      permite_google: editarPermiteGoogle.value,
+      permite_facebook: editarPermiteFacebook.value,
     }
     if (usuarioEditado.value.tiene_perfil && id !== usuario.value.id) {
       datos.admin = editarAdmin.value
@@ -1124,6 +1180,13 @@ onBeforeUnmount(() => {
           <button type="button" class="secundario acceso-passkey" :disabled="ocupado || !csrf" @click="ingresarConClaveAcceso" title="Iniciá sesión usando la huella, rostro o PIN configurado en tu teléfono o equipo">Ingresar con datos de tu teléfono o equipo (huella, rostro o PIN)</button>
           <p class="ayuda-passkey"><small>Para usar este botón por primera vez en un dispositivo, ingresá con tu correo y contraseña y activalo desde <strong>Menú de cuenta → Huella o PIN del dispositivo</strong>.</small></p>
         </template>
+        <div v-if="proveedoresOAuth.google || proveedoresOAuth.facebook" class="acceso-oauth">
+          <div class="botones-oauth">
+            <a v-if="proveedoresOAuth.google" class="boton-oauth boton-oauth--google" href="/api/admin/sesion/oauth/google">Continuar con Google</a>
+            <a v-if="proveedoresOAuth.facebook" class="boton-oauth boton-oauth--facebook" href="/api/admin/sesion/oauth/facebook">Continuar con Facebook</a>
+          </div>
+          <p class="ayuda-passkey"><small>Disponible solo para cuentas autorizadas por administración.</small></p>
+        </div>
       </section>
 
       <div v-if="usuario?.admin" class="paneles">
@@ -1188,7 +1251,7 @@ onBeforeUnmount(() => {
           </div>
           <ul class="lista">
             <li v-for="cuentaItem in usuarios" :key="cuentaItem.id">
-              <div><strong>{{ cuentaItem.email }}</strong><small>{{ cuentaItem.activo ? 'Activa' : 'Desactivada' }}<template v-if="cuentaItem.profesional"> · {{ cuentaItem.profesional }}</template><template v-if="cuentaItem.claves_acceso > 0"> · {{ cuentaItem.claves_acceso }} {{ cuentaItem.claves_acceso === 1 ? 'clave de acceso' : 'claves de acceso' }}</template><template v-if="cuentaItem.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(cuentaItem.demora_hasta) }}</template></small><small v-if="resumenAuditoria(cuentaItem.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(cuentaItem.auditoria, true) }}</small></div>
+              <div><strong>{{ cuentaItem.email }}</strong><small>{{ cuentaItem.activo ? 'Activa' : 'Desactivada' }}<template v-if="cuentaItem.profesional"> · {{ cuentaItem.profesional }}</template><template v-if="resumenIngresoExterno(cuentaItem)"> · Ingreso con {{ resumenIngresoExterno(cuentaItem) }}</template><template v-if="cuentaItem.claves_acceso > 0"> · {{ cuentaItem.claves_acceso }} {{ cuentaItem.claves_acceso === 1 ? 'clave de acceso' : 'claves de acceso' }}</template><template v-if="cuentaItem.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(cuentaItem.demora_hasta) }}</template></small><small v-if="resumenAuditoria(cuentaItem.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(cuentaItem.auditoria, true) }}</small></div>
               <div class="acciones">
                 <button v-if="cuentaItem.demora_hasta" type="button" class="secundario" :disabled="ocupado" @click="desbloquearCuenta(cuentaItem.id, cuentaItem.email)">Desbloquear</button>
                 <button type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoCuenta({ ...cuentaItem, admin: true, tiene_perfil: Boolean(cuentaItem.profesional), nombre: cuentaItem.profesional || null })">Editar</button>
@@ -1212,6 +1275,18 @@ onBeforeUnmount(() => {
             <label v-if="usuarioEditado.id !== usuario.id" class="casilla"><input v-model="editarActivo" type="checkbox" :disabled="ocupado"> Cuenta activa</label>
             <label v-if="usuarioEditado.tiene_perfil && usuarioEditado.id !== usuario.id" class="casilla"><input v-model="editarAdmin" type="checkbox" :disabled="ocupado"> Tiene permisos de administración</label>
             <small v-else-if="!usuarioEditado.tiene_perfil">Cuenta exclusiva de administración (sin perfil profesional vinculado).</small>
+            <fieldset class="fieldset-espacios">
+              <legend>Ingreso externo (opcional)</legend>
+              <label class="casilla">
+                <input v-model="editarPermiteGoogle" type="checkbox" :disabled="ocupado">
+                <span>Permitir ingreso con Google<template v-if="usuarioEditado.google_vinculado"> (vinculada)</template></span>
+              </label>
+              <label class="casilla">
+                <input v-model="editarPermiteFacebook" type="checkbox" :disabled="ocupado">
+                <span>Permitir ingreso con Facebook<template v-if="usuarioEditado.facebook_vinculado"> (vinculada)</template></span>
+              </label>
+              <small>La persona podrá ingresar con el proveedor habilitado usando el mismo correo. Si desmarcás una opción o cambiás el correo, la vinculación previa se revoca.</small>
+            </fieldset>
             <label for="editar-clave">Restablecer / nueva contraseña (opcional)</label>
             <input id="editar-clave" v-model="editarClave" :type="mostrarClaveCuenta ? 'text' : 'password'" autocomplete="new-password" minlength="12" maxlength="128" :disabled="ocupado">
             <div class="herramientas-clave">
@@ -1258,6 +1333,12 @@ onBeforeUnmount(() => {
             <button v-if="altaClave" type="button" class="secundario" :disabled="ocupado" @click="copiarClave(altaClave, 'alta')">{{ claveCopiada === 'alta' ? '✓ Copiada' : 'Copiar' }}</button>
           </div>
           <small id="ayuda-clave">Usá al menos 12 caracteres.</small>
+          <fieldset class="fieldset-espacios">
+            <legend>Ingreso externo (opcional)</legend>
+            <label class="casilla"><input v-model="altaPermiteGoogle" type="checkbox" :disabled="ocupado"> Permitir ingreso con Google</label>
+            <label class="casilla"><input v-model="altaPermiteFacebook" type="checkbox" :disabled="ocupado"> Permitir ingreso con Facebook</label>
+            <small>Solo se aceptarán cuentas de Google o Facebook con este mismo correo.</small>
+          </fieldset>
           <label class="casilla"><input v-model="altaProfesional" type="checkbox"> También es profesional</label>
           <template v-if="altaProfesional">
             <label>Perfil profesional
@@ -1389,14 +1470,14 @@ onBeforeUnmount(() => {
               <li v-for="persona in perfilesProfesionales" :key="persona.id">
                 <div>
                   <strong>{{ persona.nombre }}</strong>
-                  <small>{{ persona.activa ? (persona.admin ? 'Profesional y administradora' : persona.tiene_cuenta ? 'Profesional' : 'Sin cuenta') : 'Dada de baja' }}<template v-if="persona.tiene_cuenta && persona.email"> · {{ persona.email }}</template><template v-if="persona.tiene_cuenta && !persona.cuenta_activa"> · Cuenta desactivada</template><template v-if="persona.claves_acceso > 0"> · {{ persona.claves_acceso }} {{ persona.claves_acceso === 1 ? 'clave de acceso' : 'claves de acceso' }}</template><template v-if="persona.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(persona.demora_hasta) }}</template></small>
+                  <small>{{ persona.activa ? (persona.admin ? 'Profesional y administradora' : persona.tiene_cuenta ? 'Profesional' : 'Sin cuenta') : 'Dada de baja' }}<template v-if="persona.tiene_cuenta && persona.email"> · {{ persona.email }}</template><template v-if="persona.tiene_cuenta && !persona.cuenta_activa"> · Cuenta desactivada</template><template v-if="persona.tiene_cuenta && resumenIngresoExterno(persona)"> · Ingreso con {{ resumenIngresoExterno(persona) }}</template><template v-if="persona.claves_acceso > 0"> · {{ persona.claves_acceso }} {{ persona.claves_acceso === 1 ? 'clave de acceso' : 'claves de acceso' }}</template><template v-if="persona.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(persona.demora_hasta) }}</template></small>
                   <small v-if="servicios.length">Servicios: {{ resumenServiciosProfesional(persona) }}</small>
                   <small v-if="resumenAuditoria(persona.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(persona.auditoria, true) }}</small>
                 </div>
                 <div class="acciones">
                   <button v-if="persona.demora_hasta" type="button" class="secundario" :disabled="ocupado" @click="desbloquearCuenta(persona.usuario_id, persona.nombre)">Desbloquear</button>
                   <button v-if="persona.activa && !persona.tiene_cuenta" type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoProfesional('cuenta', persona.id)">Vincular cuenta</button>
-                  <button v-if="persona.tiene_cuenta" type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoCuenta({ id: persona.usuario_id, email: persona.email, activo: persona.cuenta_activa, admin: persona.admin, tiene_perfil: true, nombre: persona.nombre })">Cuenta</button>
+                  <button v-if="persona.tiene_cuenta" type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoCuenta({ id: persona.usuario_id, email: persona.email, activo: persona.cuenta_activa, admin: persona.admin, permite_google: persona.permite_google, permite_facebook: persona.permite_facebook, google_vinculado: persona.google_vinculado, facebook_vinculado: persona.facebook_vinculado, tiene_perfil: true, nombre: persona.nombre })">Cuenta</button>
                   <button type="button" class="secundario" :disabled="ocupado" @click="abrirDialogoProfesional('editar', persona)">Editar</button>
                   <button type="button" class="secundario" :disabled="ocupado" @click="cambiarEstadoProfesional(persona)">{{ persona.activa ? 'Dar de baja' : 'Reactivar' }}</button>
                 </div>
@@ -1452,6 +1533,12 @@ onBeforeUnmount(() => {
                   <button v-if="cuenta.clave" type="button" class="secundario" :disabled="ocupado" @click="copiarClave(cuenta.clave, 'profesional')">{{ claveCopiada === 'profesional' ? '✓ Copiada' : 'Copiar' }}</button>
                 </div>
                 <label class="casilla"><input v-model="cuenta.admin" type="checkbox"> También es administradora</label>
+                <fieldset class="fieldset-espacios">
+                  <legend>Ingreso externo (opcional)</legend>
+                  <label class="casilla"><input v-model="cuenta.permite_google" type="checkbox" :disabled="ocupado"> Permitir ingreso con Google</label>
+                  <label class="casilla"><input v-model="cuenta.permite_facebook" type="checkbox" :disabled="ocupado"> Permitir ingreso con Facebook</label>
+                  <small>Solo se aceptarán cuentas de Google o Facebook con este mismo correo.</small>
+                </fieldset>
               </template>
               <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">{{ cuenta.cuenta_existente ? 'Vincular cuenta' : 'Crear cuenta profesional' }}</button>
             </form>
@@ -1802,6 +1889,11 @@ small { font-size: .79rem; color: #526255; }
 .mensaje { background: #e4efdf; color: #194832; }
 
 .acceso-passkey { margin-top: .75rem; }
+.acceso-oauth { margin-top: .85rem; padding-top: .85rem; border-top: 1px solid #e4dac3; }
+.botones-oauth { display: flex; flex-wrap: wrap; gap: .55rem; }
+.boton-oauth { display: inline-flex; align-items: center; justify-content: center; padding: .56rem .9rem; border: 1px solid #214d3a; border-radius: .4rem; background: #fff9ec; color: #214d3a; text-decoration: none; font-weight: 650; font-size: .89rem; }
+.boton-oauth:hover { background: #f4ead2; }
+.boton-oauth--facebook { border-color: #2f5b8f; color: #244a75; }
 .editar-portada { margin-top: 1rem; }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .lista-servicios { margin: .75rem 0 0; padding: 0; list-style: none; }

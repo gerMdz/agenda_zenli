@@ -330,6 +330,41 @@ verificar((int) $conexion->fetchOne("SELECT count(*) FROM eventos_acceso WHERE t
 fwrite(STDOUT, "Cuentas profesionales gestionadas desde administración verificadas.\n");
 fwrite(STDOUT, "Invalidación de sesiones por cambios de cuenta verificada.\n");
 
+// Ingreso externo (Google / Facebook): estado sin configurar, rutas públicas y opt-in administrativo.
+[$estado, $sesionAnonima] = $anonima->pedir('GET', '/api/admin/sesion');
+verificar(
+    $estado === 200
+    && ($sesionAnonima['proveedores_oauth']['google'] ?? null) === false
+    && ($sesionAnonima['proveedores_oauth']['facebook'] ?? null) === false,
+    'Sin credenciales OAuth configuradas, la sesión informa ambos proveedores deshabilitados.',
+);
+verificar($anonima->pedir('GET', '/api/admin/sesion/oauth/google')[0] === 302 && $anonima->ultima->headers->get('Location') === '/admin?oauth_error=no_configurado', 'Iniciar Google sin configurar redirige con error controlado.');
+verificar($anonima->pedir('GET', '/api/admin/sesion/oauth/facebook/callback')[0] === 302 && $anonima->ultima->headers->get('Location') === '/admin?oauth_error=no_configurado', 'Callback de Facebook sin configurar redirige con error controlado.');
+verificar($admin->pedir('POST', '/api/admin/usuarios', ['email' => 'oauth.admin@zenli.test', 'clave' => 'Clave OAuth Admin 1', 'permite_google' => true, 'permite_facebook' => false])[0] === 201, 'Administración crea cuenta con opt-in de Google.');
+$oauthAdminId = (string) $conexion->fetchOne("SELECT id::text FROM usuarios WHERE email = 'oauth.admin@zenli.test'");
+$conexion->executeStatement("UPDATE usuarios SET google_sub = 'sub-admin-1', facebook_id = 'fb-admin-1' WHERE id = ?", [$oauthAdminId]);
+verificar($eventos('OAUTH_CAMBIADO', $oauthAdminId) === 1, 'Crear una cuenta con ingreso externo habilitado audita OAUTH_CAMBIADO.');
+[$estado, $respOAuth] = $admin->pedir('PATCH', "/api/admin/usuarios/$oauthAdminId", ['activo' => true, 'clave' => '', 'permite_google' => false, 'permite_facebook' => true]);
+verificar($estado === 200, 'Administración modifica permisos de ingreso externo.');
+$filaOAuth = $conexion->fetchAssociative('SELECT permite_google, permite_facebook, google_sub, facebook_id FROM usuarios WHERE id = ?', [$oauthAdminId]);
+verificar(
+    $filaOAuth['permite_google'] === false && $filaOAuth['permite_facebook'] === true
+    && $filaOAuth['google_sub'] === null && $filaOAuth['facebook_id'] === 'fb-admin-1',
+    'Deshabilitar Google limpia google_sub pero conserva facebook_id.',
+);
+verificar($eventos('OAUTH_CAMBIADO', $oauthAdminId) === 2, 'Cambiar los permisos OAuth audita OAUTH_CAMBIADO.');
+verificar($admin->pedir('PATCH', "/api/admin/usuarios/$oauthAdminId", ['activo' => true, 'clave' => '', 'email' => 'oauth.renombrada@zenli.test'])[0] === 200, 'Cambiar el correo de una cuenta con OAuth funciona.');
+verificar($conexion->fetchOne('SELECT facebook_id FROM usuarios WHERE id = ?', [$oauthAdminId]) === null, 'Cambiar el correo revoca también las vinculaciones externas previas.');
+verificar($admin->pedir('POST', '/api/admin/agenda/cuentas-profesionales', [
+    'profesional' => null, 'nombre' => 'Profesional OAuth', 'email' => 'pro.oauth@zenli.test',
+    'clave' => 'Clave Pro OAuth 1', 'admin' => false, 'cuenta_existente' => false,
+    'permite_google' => true, 'permite_facebook' => true,
+])[0] === 201, 'Administración crea cuenta profesional con opt-in de Google y Facebook.');
+[, $listadoPros] = $admin->pedir('GET', '/api/admin/agenda/profesionales');
+$proOAuth = array_values(array_filter($listadoPros['profesionales'], static fn (array $p): bool => $p['email'] === 'pro.oauth@zenli.test'))[0] ?? null;
+verificar($proOAuth !== null && $proOAuth['permite_google'] === true && $proOAuth['permite_facebook'] === true, 'El listado de profesionales expone los flags de ingreso externo.');
+fwrite(STDOUT, "Opt-in administrativo y rutas base de OAuth verificados.\n");
+
 // Una hora sin actividad cierra la sesión.
 $envejecer = static function (Cliente $cliente, int $segundos) use ($kernel): void {
     $conexion = $kernel->getContainer()->get('doctrine.dbal.default_connection');

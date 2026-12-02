@@ -41,7 +41,7 @@ $migracion->up(new Schema());
 foreach ($migracion->getSql() as $consulta) {
     $conexion->executeStatement($consulta->getStatement(), $consulta->getParameters(), $consulta->getTypes());
 }
-$conexion->executeStatement('ALTER TABLE usuarios ADD creado_por BIGINT REFERENCES usuarios(id), ADD creado_en TIMESTAMPTZ, ADD actualizado_por BIGINT REFERENCES usuarios(id), ADD actualizado_en TIMESTAMPTZ');
+$conexion->executeStatement('ALTER TABLE usuarios ADD permite_google BOOLEAN NOT NULL DEFAULT FALSE, ADD permite_facebook BOOLEAN NOT NULL DEFAULT FALSE, ADD google_sub VARCHAR(255) UNIQUE, ADD facebook_id VARCHAR(255) UNIQUE, ADD creado_por BIGINT REFERENCES usuarios(id), ADD creado_en TIMESTAMPTZ, ADD actualizado_por BIGINT REFERENCES usuarios(id), ADD actualizado_en TIMESTAMPTZ');
 $conexion->executeStatement('ALTER TABLE profesionales ADD creado_por BIGINT REFERENCES usuarios(id), ADD creado_en TIMESTAMPTZ, ADD actualizado_por BIGINT REFERENCES usuarios(id), ADD actualizado_en TIMESTAMPTZ, ADD horarios_actualizado_por BIGINT REFERENCES usuarios(id), ADD horarios_actualizado_en TIMESTAMPTZ');
 // Horarios y portada (Version20261119000900, Version20261120000400 y Version20261121000300): la entidad Profesional mapea la tabla completa.
 $conexion->executeStatement('ALTER TABLE profesionales ADD horario_por_franjas BOOLEAN, ADD horarios_revision INT NOT NULL DEFAULT 0, ADD orden_portada INTEGER, ADD visible_portada BOOLEAN NOT NULL DEFAULT false');

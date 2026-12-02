@@ -149,6 +149,7 @@ const etiquetasAcceso = {
   CUENTA_ACTIVADA: 'Cuenta activada',
   CUENTA_DESACTIVADA: 'Cuenta desactivada',
   CUENTA_VINCULADA: 'Cuenta vinculada',
+  OAUTH_CAMBIADO: 'Ingreso externo (Google/Facebook) modificado',
 }
 
 function etiquetaTipoAcceso(tipo) {
@@ -158,7 +159,7 @@ function etiquetaTipoAcceso(tipo) {
 function claseBadgeAcceso(tipo) {
   if (tipo === 'INGRESO') return 'creado'
   if (tipo === 'FALLO' || tipo === 'DEMORA') return 'cancelado'
-  if (tipo === 'PASSKEY_CREADA' || tipo === 'PASSKEY_REVOCADA' || tipo === 'CLAVE_CAMBIADA' || tipo === 'PERMISOS_CAMBIADOS') return 'sena'
+  if (tipo === 'PASSKEY_CREADA' || tipo === 'PASSKEY_REVOCADA' || tipo === 'CLAVE_CAMBIADA' || tipo === 'PERMISOS_CAMBIADOS' || tipo === 'OAUTH_CAMBIADO') return 'sena'
   if (tipo === 'CUENTA_CREADA' || tipo === 'CUENTA_ACTIVADA' || tipo === 'CUENTA_DESACTIVADA' || tipo === 'EMAIL_CAMBIADO') return 'editado'
   return 'neutro'
 }
@@ -381,6 +382,7 @@ onMounted(() => {
             <option value="CLAVE_CAMBIADA">Contraseñas cambiadas</option>
             <option value="EMAIL_CAMBIADO">Correos cambiados</option>
             <option value="PERMISOS_CAMBIADOS">Permisos modificados</option>
+            <option value="OAUTH_CAMBIADO">Ingreso externo modificado</option>
             <option value="DESBLOQUEO">Desbloqueos de cuenta</option>
             <option value="CUENTA_CREADA">Cuentas creadas</option>
             <option value="CUENTA_ACTIVADA">Cuentas activadas</option>

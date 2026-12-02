@@ -69,8 +69,10 @@ final readonly class ComunicacionAgenda
     public function vincularCuenta(
         mixed $profesional, mixed $email, mixed $clave, mixed $admin = false,
         mixed $nombre = null, mixed $cuentaExistente = false, ?string $autor = null,
+        mixed $permiteGoogle = false, mixed $permiteFacebook = false,
     ): void {
         if (!is_string($email) || !is_bool($admin) || !is_bool($cuentaExistente)
+            || !is_bool($permiteGoogle) || !is_bool($permiteFacebook)
             || ($profesional !== null && (!is_string($profesional) || preg_match('/\A[1-9][0-9]{0,17}\z/', $profesional) !== 1))
             || ($profesional === null && (!is_string($nombre) || preg_match('/\A[^\x00]{1,120}\z/u', trim($nombre)) !== 1))) {
             throw new InvalidArgumentException('Completá la profesional y el correo de la cuenta.');
@@ -82,7 +84,7 @@ final readonly class ComunicacionAgenda
         }
         $hash = $cuentaExistente ? null : UsuariosAdministrativos::hashClave($clave);
 
-        TransaccionEntidades::ejecutar($this->entidades, function () use ($profesional, $email, $hash, $nombre, $admin, $autor): void {
+        TransaccionEntidades::ejecutar($this->entidades, function () use ($profesional, $email, $hash, $nombre, $admin, $autor, $permiteGoogle, $permiteFacebook): void {
             if ($hash === null) {
                 $usuario = $this->entidades->createQuery('SELECT u FROM App\Entity\UsuarioInterno u WHERE u.email = :email AND u.activo = true')
                     ->setParameter('email', $email)->setLockMode(LockMode::PESSIMISTIC_WRITE)
@@ -96,6 +98,8 @@ final readonly class ComunicacionAgenda
                 $usuario->email = $email;
                 $usuario->passwordHash = $hash;
                 $usuario->roles = $admin ? [UsuariosAdministrativos::ROL] : [];
+                $usuario->permiteGoogle = $permiteGoogle;
+                $usuario->permiteFacebook = $permiteFacebook;
                 $usuario->creadoPor = $autor;
                 $usuario->creadoEn = $ahora;
                 $usuario->actualizadoPor = $autor;
@@ -104,6 +108,9 @@ final readonly class ComunicacionAgenda
                 // La profesional referencia la cuenta: debe existir antes de vincularla.
                 $this->entidades->flush();
                 $this->auditoria->registrar('CUENTA_CREADA', $usuario->id, $autor);
+                if ($permiteGoogle || $permiteFacebook) {
+                    $this->auditoria->registrar('OAUTH_CAMBIADO', $usuario->id, $autor);
+                }
             }
             $this->auditoria->registrar('CUENTA_VINCULADA', $usuario->id, $autor);
             if ($profesional === null) {

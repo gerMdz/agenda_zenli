@@ -27,6 +27,7 @@ security:
             provider: usuarios
             custom_authenticators:
                 - App\Seguridad\AutenticadorAdministrativo
+                - App\Seguridad\AutenticadorOAuthAdministrativo
             entry_point: App\Seguridad\AutenticadorAdministrativo
             access_denied_handler: App\Seguridad\AccesoDenegado
 
@@ -34,6 +35,7 @@ security:
     # administración: una ruta nueva bajo /api/admin queda protegida por defecto.
     access_control:
         - { path: ^/api/admin/sesion(?:/clave-acceso(?:/opciones)?)?$, roles: PUBLIC_ACCESS }
+        - { path: ^/api/admin/sesion/oauth/(?:google|facebook)(?:/callback)?$, roles: PUBLIC_ACCESS }
         - { path: ^/api/admin/claves-acceso(/|$), roles: ROLE_AGENDA }
         - { path: ^/api/admin/agenda$, roles: ROLE_AGENDA }
         - { path: ^/api/admin/agenda/(turnos|preparaciones|mensajes|clientes)(/|$), roles: ROLE_AGENDA }
