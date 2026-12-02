@@ -14,7 +14,11 @@ export async function usarClaveAcceso(opciones, crear = false) {
     return credencial.toJSON()
   } catch (fallo) {
     if (fallo.name === 'NotAllowedError') {
-      throw new Error('El desbloqueo se canceló o no hay una clave disponible. Podés volver a intentar.')
+      throw new Error(
+        crear
+          ? 'El registro se canceló o no se pudo completar el desbloqueo. Podés volver a intentar.'
+          : 'El desbloqueo se canceló o este dispositivo todavía no tiene una clave registrada. Si es la primera vez en este equipo, ingresá con tu correo y contraseña y activala desde Menú de cuenta → Huella o PIN del dispositivo.',
+      )
     }
     if (fallo.name === 'InvalidStateError') {
       throw new Error('Ya hay una clave de esta cuenta guardada en el autenticador.')

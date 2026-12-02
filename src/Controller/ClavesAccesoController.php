@@ -8,6 +8,7 @@ use App\Administracion\SesionAdministrativa;
 use App\Administracion\UsuariosAdministrativos;
 use App\Seguridad\ClavesAcceso;
 use InvalidArgumentException;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,6 +24,7 @@ final readonly class ClavesAccesoController
         private ClavesAcceso $claves,
         private SesionAdministrativa $sesion,
         private UsuariosAdministrativos $usuarios,
+        private ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -68,7 +70,12 @@ final readonly class ClavesAccesoController
             return self::respuesta(['claves' => $this->claves->listar($this->sesion->actual()['id'])], 201);
         } catch (HttpException $error) {
             return self::error($error);
-        } catch (InvalidArgumentException|ExceptionInterface|WebauthnException) {
+        } catch (InvalidArgumentException|ExceptionInterface|WebauthnException $error) {
+            $this->logger?->warning('Registro de clave de acceso rechazado.', [
+                'tipo' => $error::class,
+                'motivo' => $error->getMessage(),
+            ]);
+
             return self::respuesta(['error' => 'No se pudo registrar la clave. Volvé a iniciar el proceso.'], 422);
         }
     }

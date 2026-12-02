@@ -88,7 +88,7 @@ final readonly class ClavesAcceso
             PublicKeyCredentialUserEntity::create($cuenta->email, $id, $cuenta->email),
             random_bytes(32),
             [PublicKeyCredentialParameters::create('public-key', -7), PublicKeyCredentialParameters::create('public-key', -257)],
-            AuthenticatorSelectionCriteria::create(authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required'),
+            AuthenticatorSelectionCriteria::create(userVerification: 'required', residentKey: 'required'),
             attestation: 'none', excludeCredentials: $excluidas, timeout: 120_000,
         );
 
@@ -213,8 +213,12 @@ final readonly class ClavesAcceso
     {
         $json = $this->serializador->serialize($opciones, 'json');
         $peticion->getSession()->set($clave, ['opciones' => $json, 'origen' => $origen, 'cuenta' => $cuenta, 'vence' => time() + 120]);
+        $datos = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        if (isset($datos['authenticatorSelection']) && ($datos['authenticatorSelection']['authenticatorAttachment'] ?? null) === null) {
+            unset($datos['authenticatorSelection']['authenticatorAttachment']);
+        }
 
-        return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        return $datos;
     }
 
     private function consumirDesafio(Request $peticion, string $clave, string $tipo, ?string $cuenta = null): array

@@ -8,6 +8,7 @@ import EntradaHora from './EntradaHora.vue'
 import PromocionesAdministracion from './PromocionesAdministracion.vue'
 import AdministrarProfesionalesPortada from './AdministrarProfesionalesPortada.vue'
 import AuditoriaAdministracion from './AuditoriaAdministracion.vue'
+import ClavesAccesoAgenda from './ClavesAccesoAgenda.vue'
 import { secciones } from './navegacionAdministracion.js'
 import { formatearFechaHora, resumenAuditoria } from './formatoAuditoria.js'
 
@@ -20,6 +21,9 @@ const seccionActiva = ref(seccionDeUrl())
 const serviciosEnPortada = computed(() => seccionActiva.value.id === 'servicios-portada')
 const enServicios = computed(() => seccionActiva.value.id === 'servicios' || serviciosEnPortada.value)
 const contenidoPrincipal = ref(null)
+const clavesAccesoAdmin = ref(null)
+const apiClavesAcceso = (ruta, method = 'GET', datos) => api(ruta, { method, datos })
+const abrirClavesAcceso = () => clavesAccesoAdmin.value?.abrir()
 
 async function actualizarSeccion() {
   seccionActiva.value = seccionDeUrl()
@@ -1094,8 +1098,10 @@ onBeforeUnmount(() => {
       <a class="marca" href="/">Zenli</a>
       <a v-if="usuario?.admin" href="/admin/agenda" class="acceso-agenda">Agenda</a>
       <a href="/" class="enlace-portada">Ver portada ↗</a>
+      <button v-if="usuario && admiteClavesAcceso" type="button" class="secundario" :disabled="ocupado" @click="abrirClavesAcceso">Huella o PIN</button>
       <button v-if="usuario" type="button" class="secundario" :disabled="ocupado" @click="salir">Cerrar sesión</button>
     </header>
+    <ClavesAccesoAgenda v-if="usuario && admiteClavesAcceso" ref="clavesAccesoAdmin" :api="apiClavesAcceso" />
 
     <LayoutAdministracion :usuario="usuario?.admin ? usuario : null" :seccion="seccionActiva.id">
     <main ref="contenidoPrincipal" tabindex="-1">
@@ -1114,7 +1120,10 @@ onBeforeUnmount(() => {
           <input id="clave" v-model="clave" type="password" autocomplete="current-password" required>
           <button :disabled="ocupado || !csrf">Ingresar</button>
         </form>
-        <button v-if="admiteClavesAcceso" type="button" class="secundario acceso-passkey" :disabled="ocupado || !csrf" @click="ingresarConClaveAcceso" title="Iniciá sesión usando la huella, rostro o PIN configurado en tu teléfono o equipo">Ingresar con datos de tu teléfono o equipo (huella, rostro o PIN)</button>
+        <template v-if="admiteClavesAcceso">
+          <button type="button" class="secundario acceso-passkey" :disabled="ocupado || !csrf" @click="ingresarConClaveAcceso" title="Iniciá sesión usando la huella, rostro o PIN configurado en tu teléfono o equipo">Ingresar con datos de tu teléfono o equipo (huella, rostro o PIN)</button>
+          <p class="ayuda-passkey"><small>Para usar este botón por primera vez en un dispositivo, ingresá con tu correo y contraseña y activalo desde <strong>Menú de cuenta → Huella o PIN del dispositivo</strong>.</small></p>
+        </template>
       </section>
 
       <div v-if="usuario?.admin" class="paneles">
@@ -1736,12 +1745,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-header { background: #08251b66; border-bottom: 1px solid #c49d544f; color: #fff7e6; display: flex; align-items: center; gap: 1rem; padding: .9rem max(1rem, calc((100% - 70rem) / 2)); }
+header { background: #08251b66; border-bottom: 1px solid #c49d544f; color: #fff7e6; display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; padding: .9rem max(1rem, calc((100% - 70rem) / 2)); }
 header a { color: inherit; text-underline-offset: .2em; }
 .marca { color: #eac26f; font: 2rem Georgia, serif; text-decoration: none; margin-right: auto; }
 header .acceso-agenda { padding: .45rem .75rem; border-radius: .4rem; background: #eac26f; color: #08271c; font-size: .88rem; font-weight: 750; text-decoration: none; }
 header .acceso-agenda:hover { background: #f3d28b; }
 .enlace-portada { font-size: .88rem; }
+.ayuda-passkey { margin: .55rem 0 0; color: #526255; line-height: 1.4; }
 main { padding-block: clamp(1.25rem, 4vw, 2.6rem); }
 main:focus { outline: none; }
 .pasos { padding-left: 1.2rem; }

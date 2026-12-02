@@ -6,6 +6,7 @@ namespace App\Seguridad;
 
 use App\Administracion\UsuariosAdministrativos;
 use InvalidArgumentException;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Serializer\Exception\ExceptionInterface;
@@ -45,6 +46,7 @@ final class AutenticadorAdministrativo extends AbstractAuthenticator implements 
         private readonly AuditoriaAccesos $auditoria,
         private readonly TokenCsrf $csrf,
         private readonly ClavesAcceso $clavesAcceso,
+        private readonly ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -63,7 +65,11 @@ final class AutenticadorAdministrativo extends AbstractAuthenticator implements 
                 $cuenta = $this->clavesAcceso->autenticar($request);
 
                 return new SelfValidatingPassport(new UserBadge($cuenta->email, static fn () => $cuenta));
-            } catch (InvalidArgumentException|ExceptionInterface|WebauthnException|UserNotFoundException|HttpException) {
+            } catch (InvalidArgumentException|ExceptionInterface|WebauthnException|UserNotFoundException|HttpException $error) {
+                $this->logger?->warning('Ingreso con clave de acceso rechazado.', [
+                    'tipo' => $error::class,
+                    'motivo' => $error->getMessage(),
+                ]);
                 throw new IngresoRechazado('No se pudo ingresar con esa clave de acceso. Volvé a intentar.', Response::HTTP_UNAUTHORIZED);
             }
         }

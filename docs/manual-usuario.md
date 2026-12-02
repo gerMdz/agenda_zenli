@@ -1,0 +1,113 @@
+# Manual de uso — Agenda Zenli
+
+Guía práctica para el equipo del centro (profesionales y administración).
+
+---
+
+## 1. Primeros pasos (todo el equipo)
+
+### Iniciar sesión por primera vez
+1. Abrí `/admin` en el navegador de tu celular o computadora.
+2. Ingresá tu **correo** y **contraseña** y tocá **Ingresar**.
+3. Al iniciar sesión, el sistema abre directamente tu **Agenda** (`/admin/agenda`).
+
+> Por seguridad, la sesión se cierra automáticamente tras **1 hora sin actividad**.
+
+### Activar el ingreso con huella, rostro o PIN del celular
+Para poder tocar el botón **«Ingresar con datos de tu teléfono o equipo»** en la pantalla de login, **primero tenés que vincular ese dispositivo una sola vez**:
+
+1. Iniciá sesión normalmente con tu **correo y contraseña**.
+2. Abrí el menú de tu cuenta:
+   - En la **Agenda** (`/admin/agenda`): tocá tu cuenta arriba a la derecha → **Huella o PIN del dispositivo**.
+   - En **Administración** (`/admin`): tocá el botón **Huella o PIN** en la barra superior.
+3. Escribí tu **contraseña de Zenli** para confirmar identidad y tocá **Habilitar en este dispositivo**.
+4. Confirmá con tu huella, Face ID o PIN del teléfono.
+
+A partir de ese momento ya podés ingresar sin escribir contraseña desde ese teléfono (o desde otros equipos si usás passkeys sincronizadas con tu cuenta de Google o iCloud).
+
+- Podés registrar hasta **10 dispositivos** por cuenta y quitar cualquiera desde el mismo modal (**Quitar acceso → Confirmar retiro**).
+- Si se desactiva tu cuenta o tu perfil profesional desde Administración, el ingreso por huella/PIN deja de funcionar de inmediato y cualquier sesión abierta se cierra.
+
+### Instalar Agenda Zenli como app en el celular
+Podés agregar un acceso directo con el icono de Zenli a la pantalla de inicio:
+- **Android (Chrome):** abrí el menú **⋮** → **Instalar aplicación** (o **Agregar a la pantalla principal**).
+- **iPhone (Safari):** tocá **Compartir → Agregar a inicio** (si aparece *Abrir como app web*, dejalo activado).
+
+Desde la Agenda también podés consultar estas instrucciones en **Menú de cuenta → Descargar app**.
+
+---
+
+## 2. Guía para profesionales (`/admin/agenda`)
+
+### Consultar la agenda
+- Alterná entre vista **Día**, **Semana** y **Mes** y navegá con los botones de fecha o **Hoy**.
+- Arriba del día se muestra el estado de cabina en tiempo real (**En sesión** cuando hay un turno en curso o **Próximo turno**).
+- Usá los filtros rápidos (**Todos**, **Por atender**, **Atendidos**, **Seña pendiente**) o el botón **Buscar turnos** para encontrar un cliente por nombre.
+- En tu cuenta profesional solo ves tus propios turnos y tus propios horarios no disponibles (respetando la privacidad del resto del equipo).
+
+### Cargar y editar turnos
+- Tocá **+ Nuevo turno** o tocá directamente cualquier **franja libre** de la grilla horaria: el formulario se abre en ventana modal con la fecha y la hora (formato **24 horas**, sin AM/PM) precargadas.
+- Si tu perfil tiene **servicios habilitados (especialidades)** configurados en Administración, el selector muestra automáticamente los servicios que atendés.
+- Al elegir un servicio, los **espacios** disponibles se filtran según las salas o boxes habilitados para ese servicio, y se muestra el tiempo de preparación previa/posterior si está configurado.
+- Podés editar o cancelar tus turnos individuales. Los turnos compartidos (**en equipo**) se muestran como solo lectura para profesionales y los gestiona Administración.
+
+### Asistencia, ficha del cliente y «No contactar»
+- En cada tarjeta de turno podés ver la última observación de cabina, la fecha de la última visita y el estado de la seña.
+- Usá **Asistencia** para registrar si el turno está *Programado*, *Atendido*, *Ausente* o *Cancelado*.
+- Si la ficha del cliente tiene marcada la preferencia **🚫 No contactar**, el enlace de WhatsApp no se abre de forma directa: primero muestra una advertencia en rojo para evitar mensajes por error.
+
+### Consultar horarios, disponibilidad y bloqueos
+- **Disponibilidad:** muestra los huecos libres reales por espacio para una fecha (y opcionalmente un servicio), descontando turnos, preparaciones, bloqueos personales y bloqueos de mantenimiento del espacio.
+- **Mis horarios** y **Horarios no disponibles** (en el menú de cuenta): permiten consultar tus franjas habituales, excepciones por fecha y bloqueos cargados.
+
+### Uso sin conexión (modo avión)
+- Al abrir la agenda con internet, el dispositivo guarda una copia local de los próximos días.
+- Si te quedás sin señal, podés consultar esa copia y cargar turnos nuevos como **pendientes** en el dispositivo; al recuperar conexión, se validan y sincronizan con el servidor (las ediciones, cancelaciones y consultas de disponibilidad requieren conexión).
+
+### Hoja del día, Mensajes privados y Modo Demo
+- **Hoja del día:** abre una planilla diaria imprimible (o exportable a PDF) con horarios, clientes, teléfonos, señas, avisos de «No contactar» y espacio para notas de gabinete.
+- **Mensajes privados:** bandeja interna entre integrantes del equipo; solo el remitente y el destinatario pueden leer cada mensaje.
+- **✨ Ver demo:** abre un entorno de práctica en memoria (identificado con un banner superior ámbar) para probar la agenda, la Hoja del día o el aviso de «No contactar» sin modificar datos reales.
+
+---
+
+## 3. Guía para administración (`/admin` y `/admin/agenda`)
+
+Además de todo lo anterior, una cuenta con permiso de administración puede gestionar la agenda completa y la configuración del centro.
+
+### Operación diaria en la Agenda (`/admin/agenda`)
+- **Conmutador de vista:** cambiá en un toque entre **General** (todo el centro), **Mi agenda** (si tenés perfil profesional) y **Profesional** (ver la agenda de una integrante puntual).
+- **Toque en la grilla:** al tocar un hueco libre se abre **Nuevo turno** y, desde el mismo modal, podés alternar a **Horario no disponible** para bloquear una franja de una profesional sin bloquear el espacio.
+- **Equipos y turnos sin asignar:** al cargar o editar un turno podés dejarlo sin profesional asignada o marcar **Participa más de una profesional**; el selector filtra automáticamente a las profesionales habilitadas para el servicio elegido.
+- **Preparaciones y bloqueos en la grilla:** podés ajustar manualmente el bloque de **Prep. previa** o **Prep. posterior** de un turno, marcar/quitar **feriados** y quitar bloqueos de espacio o de profesional.
+- **Historial del turno:** muestra la cronología de alta, cambios, señas, preparaciones y cancelaciones.
+
+### Configuración del centro en `/admin`
+Todos los formularios de alta y edición se abren en ventanas modales.
+
+1. **Servicios (`/admin#servicios`):**
+   - Creá o editá servicios, su duración informativa y cantidad de profesionales requeridos.
+   - Definí **tiempos de preparación previa y posterior** propios para cada servicio (o dejá vacío para heredar el respaldo general de `/admin#preparacion`).
+   - Marcá **Espacios habilitados** si un servicio solo puede realizarse en determinadas salas o boxes. Si no marcás ninguno, admite cualquier espacio activo.
+
+2. **Espacios (`/admin#espacios`):**
+   - Creá o editá salas/boxes y su detalle.
+   - **Desactivar / Reactivar:** impide desactivar un espacio si tiene turnos o preparaciones vigentes/futuras. Un espacio inactivo deja de ofrecerse al agendar.
+   - **Bloqueos:** cargá bloqueos de mantenimiento por franja horaria o día completo (con motivo opcional). No se superponen con turnos ni preparaciones existentes y se descuentan de la disponibilidad.
+
+3. **Profesionales (`/admin#profesionales`):**
+   - Creá perfiles profesionales (con o sin cuenta de acceso) y editá su nombre y **Servicios habilitados** (especialidades). Si no marcás ningún servicio, la profesional puede atender todos.
+   - Dá de baja o reactivá perfiles (la baja se impide si existen turnos futuros asignados).
+   - Desde **Cuenta** podés crear o vincular una cuenta, cambiar el correo de ingreso, activar/desactivar el acceso, otorgar o revocar permisos de administración, generar una nueva contraseña temporal y **ver o revocar las claves de acceso (huella/PIN)** de esa persona (útil si perdió o cambió el teléfono).
+
+4. **Cuentas internas (`/admin#cuentas`):**
+   - Gestión centralizada de cuentas con acceso al panel (incluidas administradoras sin perfil profesional), contraseñas, permisos y claves de acceso.
+
+5. **Horarios habituales (`/admin#horarios-profesionales`):**
+   - Elegí entre **agendado manual** o **horarios por franjas** (semanales o fechas puntuales), excepciones por fecha y horarios no disponibles de cada profesional. El sistema impide guardar cambios que dejen afuera turnos futuros ya cargados.
+
+6. **Fichas de clientes:**
+   - Buscá, creá o editá fichas desde la agenda, vinculalas a turnos, cargá notas de cabina y marcá **No contactar** cuando el cliente lo solicite.
+
+7. **Accesos y seguridad (`/admin#auditoria`):**
+   - Consulta de registros de auditoría: ingresos, intentos fallidos, demoras de seguridad, salidas, cambios de correo/permisos y creación o revocación de claves de acceso.
