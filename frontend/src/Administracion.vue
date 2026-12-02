@@ -99,8 +99,17 @@ function resumenPreparacionServicio(id) {
 }
 const cuenta = ref({ profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false })
 const nombreProfesional = ref('')
+const serviciosProfesional = ref([])
 const profesionalEditado = ref(null)
 const perfilesProfesionales = ref([])
+function resumenServiciosProfesional(persona) {
+  const ids = persona.servicios_ids ?? []
+  if (!ids.length) return 'Todos los servicios'
+  const nombres = ids
+    .map(id => servicios.value.find(s => String(s.id) === String(id))?.nombre)
+    .filter(Boolean)
+  return nombres.length ? nombres.join(', ') : `${ids.length} ${ids.length === 1 ? 'servicio' : 'servicios'}`
+}
 const dialogoProfesional = ref(null)
 const accionProfesional = ref('')
 const dialogoEspacio = ref(null)
@@ -444,8 +453,12 @@ function crearUsuario() {
 
 function crearProfesional() {
   return ejecutar(async () => {
-    await api('/api/admin/agenda/profesionales', { method: 'POST', datos: { nombre: nombreProfesional.value } })
+    await api('/api/admin/agenda/profesionales', {
+      method: 'POST',
+      datos: { nombre: nombreProfesional.value, servicios_ids: serviciosProfesional.value },
+    })
     nombreProfesional.value = ''
+    serviciosProfesional.value = []
     await recargarEquipo()
     cerrarDialogoProfesional()
     mensaje.value = 'Profesional creada sin cuenta.'
@@ -455,11 +468,12 @@ function crearProfesional() {
 function guardarProfesional() {
   return ejecutar(async () => {
     await api(`/api/admin/agenda/profesionales/${profesionalEditado.value.id}`, {
-      method: 'PUT', datos: { nombre: nombreProfesional.value },
+      method: 'PUT',
+      datos: { nombre: nombreProfesional.value, servicios_ids: serviciosProfesional.value },
     })
     await recargarEquipo()
     cerrarDialogoProfesional()
-    mensaje.value = 'Nombre actualizado.'
+    mensaje.value = 'Datos de la profesional actualizados.'
   })
 }
 
@@ -507,6 +521,11 @@ async function abrirDialogoProfesional(accion, profesional = '') {
   if (accion === 'editar') {
     profesionalEditado.value = profesional
     nombreProfesional.value = profesional.nombre
+    const validos = new Set(servicios.value.map(s => String(s.id)))
+    serviciosProfesional.value = (profesional.servicios_ids ?? []).map(String).filter(id => validos.has(id))
+  } else if (accion === 'perfil') {
+    nombreProfesional.value = ''
+    serviciosProfesional.value = []
   } else {
     cuenta.value.profesional = profesional
   }
@@ -519,6 +538,7 @@ function cerrarDialogoProfesional() {
   accionProfesional.value = ''
   profesionalEditado.value = null
   nombreProfesional.value = ''
+  serviciosProfesional.value = []
   cuenta.value = { profesional: '', nombre: '', email: '', clave: '', admin: false, cuenta_existente: false }
   mostrarClaveProfesional.value = false
   claveCopiada.value = ''
@@ -1361,6 +1381,7 @@ onBeforeUnmount(() => {
                 <div>
                   <strong>{{ persona.nombre }}</strong>
                   <small>{{ persona.activa ? (persona.admin ? 'Profesional y administradora' : persona.tiene_cuenta ? 'Profesional' : 'Sin cuenta') : 'Dada de baja' }}<template v-if="persona.tiene_cuenta && persona.email"> · {{ persona.email }}</template><template v-if="persona.tiene_cuenta && !persona.cuenta_activa"> · Cuenta desactivada</template><template v-if="persona.claves_acceso > 0"> · {{ persona.claves_acceso }} {{ persona.claves_acceso === 1 ? 'clave de acceso' : 'claves de acceso' }}</template><template v-if="persona.demora_hasta"> · Ingreso demorado hasta las {{ horaDemora(persona.demora_hasta) }}</template></small>
+                  <small v-if="servicios.length">Servicios: {{ resumenServiciosProfesional(persona) }}</small>
                   <small v-if="resumenAuditoria(persona.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(persona.auditoria, true) }}</small>
                 </div>
                 <div class="acciones">
@@ -1375,16 +1396,32 @@ onBeforeUnmount(() => {
             <p v-if="!perfilesProfesionales.length" class="vacío">Todavía no hay profesionales cargadas.</p>
             <dialog ref="dialogoProfesional" class="modal-servicio" aria-labelledby="titulo-dialogo-profesional" @close="cerrarDialogoProfesional" @cancel="ocupado && $event.preventDefault()">
               <div class="modal-cabecera">
-                <div><span class="modal-etiqueta">EQUIPO DE ZENLI</span><h2 id="titulo-dialogo-profesional">{{ accionProfesional === 'perfil' ? 'Nueva profesional' : accionProfesional === 'editar' ? 'Editar profesional' : 'Crear o vincular cuenta' }}</h2><p>{{ accionProfesional === 'perfil' ? 'Agregá una profesional sin crear una cuenta de acceso.' : accionProfesional === 'editar' ? 'El nombre se actualiza también en la portada.' : 'Asigná una cuenta a una profesional del equipo.' }}</p></div>
+                <div><span class="modal-etiqueta">EQUIPO DE ZENLI</span><h2 id="titulo-dialogo-profesional">{{ accionProfesional === 'perfil' ? 'Nueva profesional' : accionProfesional === 'editar' ? 'Editar profesional' : 'Crear o vincular cuenta' }}</h2><p>{{ accionProfesional === 'perfil' ? 'Agregá una profesional sin crear una cuenta de acceso.' : accionProfesional === 'editar' ? 'Editá el nombre y los servicios que atiende esta profesional.' : 'Asigná una cuenta a una profesional del equipo.' }}</p></div>
                 <button type="button" class="cerrar-modal" aria-label="Cerrar" :disabled="ocupado" @click="cerrarDialogoProfesional">✕</button>
               </div>
               <div class="modal-avisos"><p v-if="error" class="error" role="alert">{{ error }}</p></div>
-            <form v-if="accionProfesional === 'perfil'" @submit.prevent="crearProfesional">
+            <form v-if="accionProfesional === 'perfil'" class="configuracion-modal" @submit.prevent="crearProfesional">
               <label>Nombre <input v-model.trim="nombreProfesional" maxlength="120" required></label>
+              <fieldset v-if="servicios.length" class="fieldset-espacios">
+                <legend>Servicios habilitados</legend>
+                <label v-for="item in servicios" :key="item.id" class="casilla">
+                  <input v-model="serviciosProfesional" type="checkbox" :value="String(item.id)" :disabled="ocupado">
+                  <span>{{ item.nombre }}</span>
+                </label>
+                <small>Si no marcás ninguno, la profesional podrá atender todos los servicios. Si marcás uno o más, solo podrá ser asignada a esos servicios.</small>
+              </fieldset>
               <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Crear profesional</button>
             </form>
-            <form v-else-if="accionProfesional === 'editar'" @submit.prevent="guardarProfesional">
+            <form v-else-if="accionProfesional === 'editar'" class="configuracion-modal" @submit.prevent="guardarProfesional">
               <label>Nombre <input v-model.trim="nombreProfesional" maxlength="120" required></label>
+              <fieldset v-if="servicios.length" class="fieldset-espacios">
+                <legend>Servicios habilitados</legend>
+                <label v-for="item in servicios" :key="item.id" class="casilla">
+                  <input v-model="serviciosProfesional" type="checkbox" :value="String(item.id)" :disabled="ocupado">
+                  <span>{{ item.nombre }}</span>
+                </label>
+                <small>Si no marcás ninguno, la profesional podrá atender todos los servicios. Si marcás uno o más, solo podrá ser asignada a esos servicios.</small>
+              </fieldset>
               <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar cambios</button>
             </form>
             <form v-else-if="accionProfesional === 'cuenta'" @submit.prevent="crearCuentaProfesional">

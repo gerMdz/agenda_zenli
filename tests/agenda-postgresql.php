@@ -101,7 +101,7 @@ foreach ([Version20261118000100::class, Version20261118000200::class] as $clase)
     aplicarMigracion($conexion, $clase);
 }
 
-foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261121000100', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300', '20261128000200', '20261201000100', '20261201000300'] as $version) {
+foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261121000100', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300', '20261128000200', '20261201000100', '20261201000300', '20261202000100'] as $version) {
     require __DIR__.'/../migrations/Version'.$version.'.php';
     aplicarMigracion($conexion, 'DoctrineMigrations\\Version'.$version);
 }
@@ -840,4 +840,60 @@ $espacioTrasBorrar = array_values(array_filter(
 ))[0] ?? null;
 verificar(($espacioTrasBorrar['bloqueos_activos'] ?? 0) === 1, 'Tras eliminar un bloqueo debe actualizarse el contador bloqueos_activos.');
 fwrite(STDOUT, "PostgreSQL: estado de espacios y bloqueos por mantenimiento verificados.\n");
+
+// Relación profesional <-> servicios (especialidades)
+$conexion->executeStatement('INSERT INTO profesionales_servicios (profesional_id, servicio_id) VALUES (104, 102)');
+$profsConsultadas = array_column($interna->consultar('2099-06-24')['profesionales'], 'servicios_ids', 'id');
+verificar($profsConsultadas['104'] === ['102'], 'consultar() debe exponer servicios_ids de la profesional con especialidades.');
+verificar($profsConsultadas['101'] === [], 'consultar() debe devolver servicios_ids vacío cuando la profesional no tiene restricción.');
+
+$turnoEspBase = [
+    'cliente' => 'Cliente especialidad', 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => ['104'], 'inicio' => '2099-06-24T10:00', 'duracion' => 45,
+];
+try {
+    $interna->cargar($turnoEspBase, '101');
+    throw new RuntimeException('No debe permitir agendar una profesional en un servicio no habilitado.');
+} catch (InvalidArgumentException $error) {
+    verificar(str_contains($error->getMessage(), 'no está habilitada'), 'El mensaje debe explicar la incompatibilidad de especialidad.');
+}
+
+// En equipo, si una integrante no está habilitada también debe rechazarse
+try {
+    $interna->cargar(array_replace($turnoEspBase, ['profesionales' => ['101', '104']]), '101');
+    throw new RuntimeException('No debe permitir un equipo donde una integrante no está habilitada para el servicio.');
+} catch (InvalidArgumentException) {
+}
+
+// Profesional habilitada para el servicio 102 sí puede agendarse
+$turnoHabilitadoId = $interna->cargar(array_replace($turnoEspBase, ['servicio' => '102', 'espacio' => '103']), '101');
+$revHabilitado = (int) $conexion->fetchOne('SELECT revision FROM turnos_administrativos WHERE id = ?', [$turnoHabilitadoId]);
+try {
+    $interna->cargar(array_replace($turnoEspBase, ['servicio' => '101', 'espacio' => '102', 'revision' => $revHabilitado]), '101', null, $turnoHabilitadoId);
+    throw new RuntimeException('Al editar no debe permitir cambiar a un servicio para el cual la profesional no está habilitada.');
+} catch (InvalidArgumentException) {
+}
+
+// Profesional sin restricción (101) y turno sin asignar (profesionales vacío) siguen admitidos en servicio 101
+$interna->cargar(array_replace($turnoEspBase, ['profesionales' => ['101'], 'inicio' => '2099-06-24T11:30']), '101');
+$interna->cargar(array_replace($turnoEspBase, ['profesionales' => [], 'inicio' => '2099-06-24T13:00']), '101');
+
+// Disponibilidad refleja habilitada_para_servicio
+$dispNoHabilitada = $horarios->disponibilidad('104', '2099-06-24', '101');
+verificar(
+    $dispNoHabilitada['habilitada_para_servicio'] === false && $dispNoHabilitada['espacios'] === [],
+    'disponibilidad() debe indicar habilitada_para_servicio = false y devolver espacios vacíos si la profesional no realiza ese servicio.',
+);
+$dispHabilitada = $horarios->disponibilidad('104', '2099-06-24', '102');
+verificar(
+    $dispHabilitada['habilitada_para_servicio'] === true && count($dispHabilitada['espacios']) > 0,
+    'disponibilidad() debe devolver habilitada_para_servicio = true y espacios disponibles cuando la profesional realiza el servicio.',
+);
+$dispSinRestriccionProf = $horarios->disponibilidad('101', '2099-06-24', '101');
+verificar(
+    $dispSinRestriccionProf['habilitada_para_servicio'] === true,
+    'Una profesional sin restricciones debe quedar habilitada para cualquier servicio.',
+);
+fwrite(STDOUT, "PostgreSQL: especialidades por profesional (profesionales_servicios) verificadas.\n");
+
 

@@ -65,8 +65,8 @@ export function generarDatosDemo(fechaReferencia, usuario) {
   ]
 
   const profesionales = [
-    { id: '1', nombre: 'Nataly', tiene_cuenta: 1 },
-    { id: '2', nombre: 'Micaela', tiene_cuenta: 1 },
+    { id: '1', nombre: 'Nataly', tiene_cuenta: 1, servicios_ids: [] },
+    { id: '2', nombre: 'Micaela', tiene_cuenta: 1, servicios_ids: [] },
   ]
 
   const espacios = [

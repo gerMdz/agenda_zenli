@@ -687,10 +687,37 @@ const preparacionPosterior = computed(() => {
   return Number(ajustes.servicios?.[servicio.value] ?? ajustes.minutos ?? 0)
 })
 const servicioElegido = computed(() => datos.value?.servicios.find(item => item.id === servicio.value))
+const perfilUsuarioActual = computed(() => {
+  const id = usuario.value?.profesional_id
+  if (!id) return null
+  return datos.value?.profesionales.find(persona => persona.id === id) ?? null
+})
+const serviciosParaTurno = computed(() => {
+  const todos = datos.value?.servicios ?? []
+  if (usuario.value?.admin) return todos
+  const permitidos = perfilUsuarioActual.value?.servicios_ids ?? []
+  if (!permitidos.length) return todos
+  const actualEditado = editando.value?.servicio_id ?? altaEnRevision.value?.turno?.servicio
+  return todos.filter(item => permitidos.includes(item.id) || (actualEditado && item.id === actualEditado))
+})
+const profesionalesCompatibles = computed(() => {
+  const todas = datos.value?.profesionales ?? []
+  if (!servicio.value) return todas
+  return todas.filter(persona => !persona.servicios_ids?.length || persona.servicios_ids.includes(servicio.value))
+})
 const espaciosCompatibles = computed(() => {
   const todos = datos.value?.espacios ?? []
   const permitidos = servicioElegido.value?.espacios_ids
   if (!permitidos?.length) return todos
+  return todos.filter(item => permitidos.includes(item.id))
+})
+const serviciosCompatiblesDisponibilidad = computed(() => {
+  const todos = datos.value?.servicios ?? []
+  const profId = usuario.value?.admin ? profesionalDisponibilidad.value : usuario.value?.profesional_id
+  if (!profId) return todos
+  const perfil = datos.value?.profesionales.find(persona => persona.id === profId)
+  const permitidos = perfil?.servicios_ids ?? []
+  if (!permitidos.length) return todos
   return todos.filter(item => permitidos.includes(item.id))
 })
 watch([servicio, espaciosCompatibles], () => {
@@ -701,6 +728,20 @@ watch([servicio, espaciosCompatibles], () => {
   }
   if (!disponibles.some(item => item.id === espacio.value)) {
     espacio.value = disponibles[0].id
+  }
+})
+watch([servicio, profesionalesCompatibles], () => {
+  const validos = new Set(profesionalesCompatibles.value.map(persona => persona.id))
+  const filtrado = equipo.value.filter(id => validos.has(id))
+  if (filtrado.length !== equipo.value.length) {
+    equipo.value = filtrado
+  }
+})
+watch([profesionalDisponibilidad, serviciosCompatiblesDisponibilidad], () => {
+  if (!servicioDisponibilidad.value) return
+  if (!serviciosCompatiblesDisponibilidad.value.some(item => item.id === servicioDisponibilidad.value)) {
+    servicioDisponibilidad.value = ''
+    disponibilidad.value = null
   }
 })
 function servicioCompleto(item) {
@@ -998,7 +1039,8 @@ async function cargarDia() {
   }
   if (!datos.value) return
   if (datos.value.espacios.length === 1) espacio.value = datos.value.espacios[0].id
-  if (datos.value.servicios.length === 1) servicio.value = datos.value.servicios[0].id
+  if (serviciosParaTurno.value.length === 1) servicio.value = serviciosParaTurno.value[0].id
+  else if (!editando.value && servicio.value && !serviciosParaTurno.value.some(item => item.id === servicio.value)) servicio.value = ''
   if (!usuario.value.admin && !editando.value) equipo.value = [usuario.value.profesional_id]
 }
 
@@ -1025,9 +1067,14 @@ function abrirDisponibilidad() {
 function consultarDisponibilidad() {
   disponibilidad.value = null
   if (modoDemo.value) {
+    const profId = usuario.value?.admin ? profesionalDisponibilidad.value : usuario.value?.profesional_id
+    const perfil = datos.value?.profesionales.find(persona => persona.id === profId)
     const serv = datos.value?.servicios.find(item => item.id === servicioDisponibilidad.value)
+    const habilitada = !serv || !perfil?.servicios_ids?.length || perfil.servicios_ids.includes(serv.id)
     const permitidos = serv?.espacios_ids ?? []
-    const espaciosDemo = (datos.value?.espacios ?? []).filter(item => !permitidos.length || permitidos.includes(item.id))
+    const espaciosDemo = habilitada
+      ? (datos.value?.espacios ?? []).filter(item => !permitidos.length || permitidos.includes(item.id))
+      : []
     const huecos = [
       { inicio: `${fechaDisponibilidad.value}T12:00:00-03:00`, fin: `${fechaDisponibilidad.value}T13:00:00-03:00` },
       { inicio: `${fechaDisponibilidad.value}T16:30:00-03:00`, fin: `${fechaDisponibilidad.value}T17:00:00-03:00` },
@@ -1035,6 +1082,7 @@ function consultarDisponibilidad() {
     disponibilidad.value = {
       hay_franjas: true,
       jornada_manual: false,
+      habilitada_para_servicio: habilitada,
       espacios: espaciosDemo.map(item => ({ id: item.id, nombre: item.nombre, huecos })),
     }
     return
@@ -1165,8 +1213,11 @@ function limpiarTurno() {
   senaPagada.value = false
   senaImporte.value = ''
   varias.value = false
-  const perfil = perfilEnVista.value || usuario.value?.profesional_id || (datos.value?.profesionales?.length === 1 ? datos.value.profesionales[0].id : '')
-  equipo.value = perfil ? [perfil] : []
+  if (servicio.value && !serviciosParaTurno.value.some(item => item.id === servicio.value)) {
+    servicio.value = serviciosParaTurno.value.length === 1 ? serviciosParaTurno.value[0].id : ''
+  }
+  const perfil = perfilEnVista.value || usuario.value?.profesional_id || (profesionalesCompatibles.value.length === 1 ? profesionalesCompatibles.value[0].id : '')
+  equipo.value = perfil && profesionalesCompatibles.value.some(persona => persona.id === perfil) ? [perfil] : []
   espacio.value = espaciosCompatibles.value[0]?.id ?? ''
 }
 
@@ -1859,10 +1910,10 @@ onMounted(() => {
                 <option v-for="persona in datos.profesionales" :key="persona.id" :value="persona.id">{{ persona.nombre }}</option>
               </select>
             </label>
-            <label v-if="datos.servicios.length">Servicio <small>(opcional)</small>
+            <label v-if="serviciosCompatiblesDisponibilidad.length">Servicio <small>(opcional)</small>
               <select v-model="servicioDisponibilidad" :disabled="ocupado" @change="disponibilidad = null">
                 <option value="">Todos los espacios</option>
-                <option v-for="item in datos.servicios" :key="item.id" :value="item.id">{{ item.nombre }}</option>
+                <option v-for="item in serviciosCompatiblesDisponibilidad" :key="item.id" :value="item.id">{{ item.nombre }}</option>
               </select>
             </label>
             <label>Fecha <input v-model="fechaDisponibilidad" type="date" :disabled="ocupado" required @change="disponibilidad = null"></label>
@@ -1871,7 +1922,8 @@ onMounted(() => {
           <p v-if="ocupado" role="status">Buscando horarios libres…</p>
           <div v-if="disponibilidad" class="resultado-disponibilidad" aria-live="polite">
             <p v-if="disponibilidad.jornada_manual">Modo manual: se muestran los huecos de todo el día. Confirmá el horario de atención con la profesional.</p>
-            <p v-if="!disponibilidad.hay_franjas">La profesional no tiene horario de atención configurado para esta fecha.</p>
+            <p v-if="disponibilidad.habilitada_para_servicio === false">La profesional seleccionada no está habilitada para este servicio.</p>
+            <p v-else-if="!disponibilidad.hay_franjas">La profesional no tiene horario de atención configurado para esta fecha.</p>
             <p v-else-if="!disponibilidad.espacios.length">{{ servicioDisponibilidad ? 'No hay espacios activos habilitados para este servicio.' : 'No hay espacios activos.' }}</p>
             <p v-else-if="!disponibilidad.espacios.some(espacio => espacio.huecos.length)">No quedan horarios libres para ese día.</p>
             <template v-else>
@@ -1952,9 +2004,12 @@ onMounted(() => {
               <label>Servicio
                 <select v-model="servicio" required>
                   <option disabled value="">Elegí un servicio</option>
-                  <option v-for="item in datos.servicios" :key="item.id" :value="item.id">{{ item.nombre }}{{ servicioCompleto(item) ? '' : ' · configuración incompleta' }}</option>
+                  <option v-for="item in serviciosParaTurno" :key="item.id" :value="item.id">{{ item.nombre }}{{ servicioCompleto(item) ? '' : ' · configuración incompleta' }}</option>
                 </select>
               </label>
+              <p v-if="!usuario.admin && !serviciosParaTurno.length" class="aviso-ocupacion" role="alert">
+                No tenés servicios habilitados asignados en tu perfil.
+              </p>
               <p v-if="servicio">
                 <template v-if="preparacionPrevia > 0 || preparacionPosterior > 0">
                   Preparación del espacio:
@@ -2012,19 +2067,25 @@ onMounted(() => {
                 <small v-if="servicioElegido?.espacios_ids?.length">Solo espacios habilitados para este servicio.</small>
                 <small v-if="espacioElegido?.detalle">{{ espacioElegido.detalle }}</small>
               </template>
-              <label v-if="usuario.admin && datos.profesionales.length > 1" class="opcion"><input v-model="varias" type="checkbox" @change="cambiarEquipo"> Participa más de una profesional</label>
-              <fieldset v-if="varias">
-                <legend>Profesionales</legend>
-                <label v-for="persona in datos.profesionales" :key="persona.id" class="opcion">
-                  <input v-model="equipo" type="checkbox" :value="persona.id"> {{ persona.nombre }}
+              <p v-if="servicioElegido && usuario.admin && !profesionalesCompatibles.length" class="aviso-ocupacion" role="status">
+                Ninguna profesional activa está habilitada para este servicio. Podés guardarlo sin asignar o habilitarla en Administración.
+              </p>
+              <template v-else>
+                <label v-if="usuario.admin && (varias || profesionalesCompatibles.length > 1)" class="opcion"><input v-model="varias" type="checkbox" @change="cambiarEquipo"> Participa más de una profesional</label>
+                <fieldset v-if="varias">
+                  <legend>Profesionales</legend>
+                  <label v-for="persona in profesionalesCompatibles" :key="persona.id" class="opcion">
+                    <input v-model="equipo" type="checkbox" :value="persona.id"> {{ persona.nombre }}
+                  </label>
+                </fieldset>
+                <label v-else-if="usuario.admin">Profesional
+                  <select :value="equipo[0] ?? ''" @change="equipo = $event.target.value ? [$event.target.value] : []">
+                    <option value="">Sin asignar</option>
+                    <option v-for="persona in profesionalesCompatibles" :key="persona.id" :value="persona.id">{{ persona.nombre }}</option>
+                  </select>
                 </label>
-              </fieldset>
-              <label v-else-if="usuario.admin">Profesional
-                <select :value="equipo[0] ?? ''" @change="equipo = $event.target.value ? [$event.target.value] : []">
-                  <option value="">Sin asignar</option>
-                  <option v-for="persona in datos.profesionales" :key="persona.id" :value="persona.id">{{ persona.nombre }}</option>
-                </select>
-              </label>
+                <small v-if="servicioElegido && usuario.admin && profesionalesCompatibles.length < datos.profesionales.length">Solo profesionales habilitadas para este servicio.</small>
+              </template>
               <p v-if="servicioElegido && equipo.length < Number(servicioElegido.profesionales_requeridos)">Faltan profesionales: el turno quedará señalado en la agenda.</p>
               <p v-if="conflictoEspacioSinConexion" class="aviso-ocupacion" role="status">
                 <strong>{{ espacioElegido?.nombre ?? 'El espacio seleccionado' }} ya figuraba ocupado</strong> en la última copia para el turno o su preparación. Podés elegir otro horario o guardar el turno pendiente. El servidor volverá a comprobar la disponibilidad al sincronizar.

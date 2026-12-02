@@ -300,12 +300,20 @@ final readonly class HorariosProfesionales
         }
         $filtroEspacios = '';
         $parametros = [$dia->format('Y-m-d H:i:s'), $dia->modify('+1 day')->format('Y-m-d H:i:s'), $id, 'true', $id, $id];
+        $habilitadaParaServicio = true;
         if ($servicioId !== null) {
             if (preg_match('/\A[1-9][0-9]{0,9}\z/', $servicioId) !== 1 || (int) $servicioId > 2147483647) {
                 throw new InvalidArgumentException('Elegí un servicio válido.');
             }
             if ($this->conexion->fetchOne('SELECT 1 FROM servicios_portada WHERE id = ?', [(int) $servicioId]) === false) {
                 throw new InvalidArgumentException('Elegí un servicio válido.');
+            }
+            $serviciosHabilitados = $this->conexion->fetchFirstColumn(
+                'SELECT servicio_id::text FROM profesionales_servicios WHERE profesional_id = ?',
+                [$id],
+            );
+            if ($serviciosHabilitados !== [] && !in_array($servicioId, $serviciosHabilitados, true)) {
+                $habilitadaParaServicio = false;
             }
             $filtroEspacios = ' AND (NOT EXISTS (SELECT 1 FROM servicios_portada_espacios spe WHERE spe.servicio_id = ?) OR EXISTS (SELECT 1 FROM servicios_portada_espacios spe WHERE spe.servicio_id = ? AND spe.recurso_id = r.id))';
             $parametros[] = (int) $servicioId;
@@ -358,23 +366,26 @@ final readonly class HorariosProfesionales
         }
 
         $espacios = [];
-        foreach ($filas as $fila) {
-            if ($fila['espacio_id'] === null) {
-                continue;
-            }
-            $espacio = $fila['espacio_id'];
-            $espacios[$espacio] ??= ['id' => $espacio, 'nombre' => $fila['nombre'], 'huecos' => []];
-            if ($fila['inicio'] !== null) {
-                $espacios[$espacio]['huecos'][] = [
-                    'inicio' => (new DateTimeImmutable($fila['inicio']))->format(DATE_ATOM),
-                    'fin' => (new DateTimeImmutable($fila['fin']))->format(DATE_ATOM),
-                ];
+        if ($habilitadaParaServicio) {
+            foreach ($filas as $fila) {
+                if ($fila['espacio_id'] === null) {
+                    continue;
+                }
+                $espacio = $fila['espacio_id'];
+                $espacios[$espacio] ??= ['id' => $espacio, 'nombre' => $fila['nombre'], 'huecos' => []];
+                if ($fila['inicio'] !== null) {
+                    $espacios[$espacio]['huecos'][] = [
+                        'inicio' => (new DateTimeImmutable($fila['inicio']))->format(DATE_ATOM),
+                        'fin' => (new DateTimeImmutable($fila['fin']))->format(DATE_ATOM),
+                    ];
+                }
             }
         }
 
         return [
             'hay_franjas' => (bool) $filas[0]['hay_franjas'],
             'jornada_manual' => (bool) $filas[0]['jornada_manual'],
+            'habilitada_para_servicio' => $habilitadaParaServicio,
             'espacios' => array_values($espacios),
         ];
     }

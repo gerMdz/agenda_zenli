@@ -13,6 +13,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
 use DoctrineMigrations\Version20261118000100;
+use DoctrineMigrations\Version20261202000100;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -21,6 +22,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 require getenv('ZENLI_TEST_AUTOLOAD') ?: __DIR__.'/../vendor/autoload.php';
 require __DIR__.'/../migrations/Version20261118000100.php';
+require __DIR__.'/../migrations/Version20261202000100.php';
 
 spl_autoload_register(static function (string $clase): void {
     if (str_starts_with($clase, 'App\\')) {
@@ -47,6 +49,13 @@ $conexion->executeStatement('ALTER TABLE recursos ADD creado_por BIGINT REFERENC
 $conexion->executeStatement('ALTER TABLE politicas_reservas ADD actualizado_por BIGINT REFERENCES usuarios(id)');
 $conexion->executeStatement('ALTER TABLE bloqueos ADD creado_en TIMESTAMPTZ');
 $conexion->executeStatement('CREATE TABLE claves_acceso (id VARCHAR(64) PRIMARY KEY, usuario_id BIGINT NOT NULL REFERENCES usuarios(id), credencial JSONB NOT NULL, creada_en TIMESTAMPTZ NOT NULL DEFAULT now(), ultimo_uso TIMESTAMPTZ)');
+$conexion->executeStatement('CREATE TABLE servicios_portada (id INT PRIMARY KEY, nombre VARCHAR(120) NOT NULL, orden INT NOT NULL DEFAULT 0, activo BOOLEAN NOT NULL DEFAULT true)');
+$migracionEspecialidades = new Version20261202000100($conexion, new NullLogger());
+$migracionEspecialidades->up(new Schema());
+foreach ($migracionEspecialidades->getSql() as $consulta) {
+    $conexion->executeStatement($consulta->getStatement(), $consulta->getParameters(), $consulta->getTypes());
+}
+$conexion->executeStatement("INSERT INTO servicios_portada (id, nombre, orden) VALUES (20, 'Manicura', 1), (10, 'Masaje relajante', 2), (30, 'Reflexología', 3)");
 $verificar = static function (bool $condicion, string $mensaje): void {
     if (!$condicion) throw new RuntimeException($mensaje);
 };
@@ -112,5 +121,39 @@ $verificar($estado(true)->getStatusCode() === 200, 'Debe reactivar el perfil.');
 $conexion->executeStatement("UPDATE usuarios SET roles = '[\"ROLE_ADMIN\"]' WHERE email = 'nueva@example.com'");
 $listado = json_decode($controller->crearProfesional($peticion('101', '', true, 'GET'))->getContent(), true, 512, JSON_THROW_ON_ERROR)['profesionales'];
 $encontrado = array_values(array_filter($listado, fn ($item) => $item['id'] === $id))[0];
-$verificar($encontrado['activa'] === true && $encontrado['admin'] === true, 'El listado debe reflejar la reactivación y cambios externos de roles.');
-fwrite(STDOUT, "Alta, edición y estado de perfiles profesionales verificados.\n");
+$verificar($encontrado['activa'] === true && $encontrado['admin'] === true && $encontrado['servicios_ids'] === [], 'El listado debe reflejar la reactivación, cambios de roles y servicios_ids vacío por defecto.');
+
+// Especialidades (servicios_ids) en alta y edición
+foreach ([
+    '{"nombre":"Ana","servicios_ids":"10"}',
+    '{"nombre":"Ana","servicios_ids":["abc"]}',
+    '{"nombre":"Ana","servicios_ids":["0"]}',
+    '{"nombre":"Ana","servicios_ids":["9999"]}',
+] as $invalido) {
+    $verificar($controller->crearProfesional($peticion('101', $invalido))->getStatusCode() === 422, 'Debe rechazar servicios_ids inválidos o inexistentes al crear.');
+}
+$respEsp = $controller->crearProfesional($peticion('101', '{"nombre":"Lucía","servicios_ids":["10","20","10"]}'));
+$verificar($respEsp->getStatusCode() === 201, 'Debe crear el perfil con servicios_ids válidos.');
+$idEsp = json_decode($respEsp->getContent(), true, 512, JSON_THROW_ON_ERROR)['id'];
+$rutaEsp = '/api/admin/agenda/profesionales/'.$idEsp;
+$buscarEnListado = static function (string $objetivo) use ($controller, $peticion): array {
+    $todos = json_decode($controller->crearProfesional($peticion('101', '', true, 'GET'))->getContent(), true, 512, JSON_THROW_ON_ERROR)['profesionales'];
+
+    return array_values(array_filter($todos, static fn (array $item): bool => $item['id'] === $objetivo))[0];
+};
+$verificar($buscarEnListado($idEsp)['servicios_ids'] === ['20', '10'], 'El listado debe devolver servicios_ids ordenados según el catálogo.');
+
+// Renombrar sin enviar servicios_ids debe conservar las especialidades existentes
+$verificar($controller->modificarProfesional($peticion('101', '{"nombre":"Lucía Editada"}', true, 'PUT', $rutaEsp), $idEsp)->getStatusCode() === 200, 'Renombrar sin servicios_ids debe funcionar.');
+$verificar($buscarEnListado($idEsp)['servicios_ids'] === ['20', '10'], 'Omitir servicios_ids en PUT debe preservar las especialidades vigentes.');
+
+// Intentar guardar servicios_ids inválidos debe fallar con 422 y preservar las anteriores
+$verificar($controller->modificarProfesional($peticion('101', '{"nombre":"Lucía Editada","servicios_ids":["9999"]}', true, 'PUT', $rutaEsp), $idEsp)->getStatusCode() === 422, 'Debe rechazar servicios_ids inexistentes al editar.');
+$verificar($buscarEnListado($idEsp)['servicios_ids'] === ['20', '10'], 'Un error al editar no debe perder las especialidades previas.');
+
+// Reemplazar especialidades y luego vaciar para habilitar todos los servicios
+$verificar($controller->modificarProfesional($peticion('101', '{"nombre":"Lucía Editada","servicios_ids":["30"]}', true, 'PUT', $rutaEsp), $idEsp)->getStatusCode() === 200, 'Debe reemplazar servicios_ids.');
+$verificar($buscarEnListado($idEsp)['servicios_ids'] === ['30'], 'Debe reflejar el nuevo conjunto de especialidades.');
+$verificar($controller->modificarProfesional($peticion('101', '{"nombre":"Lucía Editada","servicios_ids":[]}', true, 'PUT', $rutaEsp), $idEsp)->getStatusCode() === 200, 'Debe permitir vaciar servicios_ids.');
+$verificar($buscarEnListado($idEsp)['servicios_ids'] === [], 'Vaciar servicios_ids debe quitar la restricción.');
+fwrite(STDOUT, "Alta, edición, estado y especialidades de perfiles profesionales verificados.\n");

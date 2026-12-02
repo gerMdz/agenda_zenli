@@ -341,8 +341,22 @@ async function verificarMovil() {
       await verificarSinDesborde(page, `/admin#${seccion.hash}`)
       console.log(`   ✓ /admin#${seccion.hash} (${seccion.texto}) sin desborde móvil.`)
 
-      // En #profesionales, si hay cuenta vinculada, probar también el modal Cuenta en 390px
+      // En #profesionales, probar el modal Editar (con servicios habilitados) y, si hay cuenta, el modal Cuenta en 390px
       if (seccion.hash === 'profesionales') {
+        const hayEditar = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('.lista button')).some((b) => {
+            const r = b.getBoundingClientRect()
+            return r.width > 0 && r.height > 0 && b.innerText.trim() === 'Editar'
+          }),
+        )
+        if (hayEditar) {
+          await tapBotonPorTexto(page, '.lista', 'Editar', true)
+          await page.waitForSelector('dialog[aria-labelledby="titulo-dialogo-profesional"][open]', { timeout: 4000 })
+          const modalEditarProfCaja = await verificarModalEnViewport(page, 'dialog[aria-labelledby="titulo-dialogo-profesional"]', 'Editar profesional')
+          console.log(`     ✓ Modal Editar profesional móvil OK (${modalEditarProfCaja.width}px).`)
+          await page.evaluate(() => document.querySelector('dialog[aria-labelledby="titulo-dialogo-profesional"]')?.close())
+          await new Promise(r => setTimeout(r, 200))
+        }
         const hayCuenta = await page.evaluate(() =>
           Array.from(document.querySelectorAll('.lista button')).some((b) => {
             const r = b.getBoundingClientRect()

@@ -187,6 +187,15 @@ final readonly class AgendaAdministrativa
             [],
             $propia,
         );
+        $serviciosPorProfesional = [];
+        foreach ($this->entidades->getConnection()->fetchAllAssociative(<<<'SQL'
+            SELECT ps.profesional_id::text AS profesional_id, ps.servicio_id::text AS servicio_id
+            FROM profesionales_servicios ps
+            JOIN servicios_portada s ON s.id = ps.servicio_id
+            ORDER BY s.orden, s.nombre, s.id
+            SQL) as $fila) {
+            $serviciosPorProfesional[$fila['profesional_id']][] = $fila['servicio_id'];
+        }
 
         $agenda = [
             'servicios' => array_map(
@@ -195,6 +204,7 @@ final readonly class AgendaAdministrativa
             ),
             'profesionales' => array_map(static fn (array $p): array => [
                 'id' => (string) $p['id'], 'nombre' => $p['nombre'], 'tiene_cuenta' => $p['usuario'] === null ? 0 : 1,
+                'servicios_ids' => $serviciosPorProfesional[(string) $p['id']] ?? [],
             ], $profesionales),
             'espacios' => $this->espacios(),
             'preparacion' => $this->preparacion(),
@@ -801,6 +811,23 @@ final readonly class AgendaAdministrativa
             foreach ($equipo as $profesional) {
                 $perfiles[$profesional] = $this->bloquearProfesionalActiva($profesional)
                     ?? throw new InvalidArgumentException('Seleccioná profesionales activas.');
+            }
+            if ($equipo !== []) {
+                $placeholders = implode(', ', array_fill(0, count($equipo), '?'));
+                $serviciosPorProf = [];
+                foreach ($conexion->fetchAllAssociative(
+                    "SELECT profesional_id::text AS profesional_id, servicio_id::text AS servicio_id FROM profesionales_servicios WHERE profesional_id IN ($placeholders)",
+                    $equipo,
+                ) as $filaServicio) {
+                    $serviciosPorProf[$filaServicio['profesional_id']][] = $filaServicio['servicio_id'];
+                }
+                foreach ($equipo as $profesional) {
+                    $habilitados = $serviciosPorProf[$profesional] ?? [];
+                    if ($habilitados !== [] && !in_array($servicio, $habilitados, true)) {
+                        $nombreProf = $perfiles[$profesional]->nombre();
+                        throw new InvalidArgumentException("$nombreProf no está habilitada para realizar este servicio.");
+                    }
+                }
             }
             $idAnterior = self::texto($anterior['turno']->clienteId ?? null);
             if (!array_key_exists('cliente_id', $datos)) {

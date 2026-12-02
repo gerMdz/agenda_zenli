@@ -305,7 +305,8 @@ final readonly class AgendaAdministrativaController
         }
         try {
             $datos = $peticion->toArray();
-            $id = $this->perfiles->crear($datos['nombre'] ?? null, $this->sesion->actual()['id']);
+            $serviciosIds = array_key_exists('servicios_ids', $datos) ? $datos['servicios_ids'] : null;
+            $id = $this->perfiles->crear($datos['nombre'] ?? null, $this->sesion->actual()['id'], $serviciosIds);
         } catch (JsonException) {
             return $this->respuesta(['error' => 'Revisá los datos del perfil profesional.'], 422);
         } catch (InvalidArgumentException $error) {
@@ -325,7 +326,8 @@ final readonly class AgendaAdministrativaController
             if (str_ends_with($peticion->getPathInfo(), '/estado')) {
                 $this->perfiles->cambiarEstado($id, $datos['activa'] ?? null, $autor);
             } else {
-                $this->perfiles->renombrar($id, $datos['nombre'] ?? null, $autor);
+                $serviciosIds = array_key_exists('servicios_ids', $datos) ? $datos['servicios_ids'] : null;
+                $this->perfiles->renombrar($id, $datos['nombre'] ?? null, $autor, $serviciosIds);
             }
         } catch (JsonException|InvalidArgumentException $error) {
             return $this->respuesta(['error' => $error instanceof JsonException ? 'Revisá los datos del perfil profesional.' : $error->getMessage()], 422);

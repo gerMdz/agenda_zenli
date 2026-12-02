@@ -13,11 +13,11 @@ final readonly class PerfilesProfesionales
     {
     }
 
-    public function crear(mixed $nombre, ?string $autor = null): string
+    public function crear(mixed $nombre, ?string $autor = null, mixed $serviciosIds = null): string
     {
         $nombre = self::nombre($nombre);
 
-        return $this->perfiles->crear($nombre, $autor);
+        return $this->perfiles->crear($nombre, $autor, self::serviciosIds($serviciosIds));
     }
 
     /** `demora_hasta` indica una demora de ingreso vigente de la cuenta vinculada (ISO 8601) o null. */
@@ -29,9 +29,9 @@ final readonly class PerfilesProfesionales
         return array_map(static fn (array $p): array => $p + ['demora_hasta' => $demoras[$p['usuario_id'] ?? ''] ?? null], $perfiles);
     }
 
-    public function renombrar(string $id, mixed $nombre, ?string $autor = null): void
+    public function renombrar(string $id, mixed $nombre, ?string $autor = null, mixed $serviciosIds = null): void
     {
-        $this->perfiles->renombrar($id, self::nombre($nombre), $autor);
+        $this->perfiles->renombrar($id, self::nombre($nombre), $autor, self::serviciosIds($serviciosIds));
     }
 
     public function cambiarEstado(string $id, mixed $activa, ?string $autor = null): void
@@ -49,5 +49,25 @@ final readonly class PerfilesProfesionales
         }
 
         return trim($nombre);
+    }
+
+    /** @return list<string>|null */
+    private static function serviciosIds(mixed $serviciosIds): ?array
+    {
+        if ($serviciosIds === null) {
+            return null;
+        }
+        if (!is_array($serviciosIds) || !array_is_list($serviciosIds) || count($serviciosIds) > 200) {
+            throw new InvalidArgumentException('Elegí una lista válida de servicios habilitados.');
+        }
+        $unicos = [];
+        foreach ($serviciosIds as $servicioId) {
+            if (!is_string($servicioId) || preg_match('/\A[1-9][0-9]{0,9}\z/', $servicioId) !== 1 || (int) $servicioId > 2147483647) {
+                throw new InvalidArgumentException('Elegí servicios válidos del catálogo.');
+            }
+            $unicos[$servicioId] = $servicioId;
+        }
+
+        return array_values($unicos);
     }
 }
