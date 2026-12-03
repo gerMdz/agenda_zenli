@@ -101,7 +101,7 @@ foreach ([Version20261118000100::class, Version20261118000200::class] as $clase)
     aplicarMigracion($conexion, $clase);
 }
 
-foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261121000100', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300', '20261128000200', '20261201000100', '20261201000300', '20261202000100', '20261202000200'] as $version) {
+foreach (['20261119000100', '20261119000200', '20261119000300', '20261119000400', '20261119000500', '20261119000600', '20261119000700', '20261119000800', '20261119000900', '20261119001000', '20261119001100', '20261119001200', '20261120000100', '20261120000500', '20261121000100', '20261121000200', '20261121000400', '20261121000500', '20261122000100', '20261124000100', '20261124000200', '20261124000300', '20261128000200', '20261201000100', '20261201000300', '20261202000100', '20261202000200', '20261203000100'] as $version) {
     require __DIR__.'/../migrations/Version'.$version.'.php';
     aplicarMigracion($conexion, 'DoctrineMigrations\\Version'.$version);
 }
@@ -895,5 +895,98 @@ verificar(
     'Una profesional sin restricciones debe quedar habilitada para cualquier servicio.',
 );
 fwrite(STDOUT, "PostgreSQL: especialidades por profesional (profesionales_servicios) verificadas.\n");
+
+// Promociones en turnos y vigencia de servicios/promociones en agenda
+$conexion->executeStatement(<<<'SQL'
+    INSERT INTO promociones_portada (id, nombre, descripcion, visible, vigente, eliminado, orden, actualizado_por)
+    VALUES
+        (201, 'Promo web vigente', 'Descripción', TRUE, TRUE, FALSE, 1, 'prueba'),
+        (202, 'Promo solo agenda', 'Descripción', FALSE, TRUE, FALSE, 2, 'prueba'),
+        (203, 'Promo vencida', 'Descripción', FALSE, FALSE, FALSE, 3, 'prueba'),
+        (204, 'Promo eliminada', 'Descripción', FALSE, FALSE, TRUE, 4, 'prueba')
+    SQL);
+$consultaPromo = $interna->consultar('2099-06-26');
+$idsPromosConsultadas = array_column($consultaPromo['promociones'], 'id');
+verificar($idsPromosConsultadas === ['201', '202', '203'], 'consultar() debe devolver promociones no eliminadas con su vigencia y visibilidad.');
+verificar($consultaPromo['servicios'][0]['vigente'] === true, 'consultar() debe incluir la propiedad vigente en servicios.');
+
+// Turno con promoción visible y vigente
+$turnoPromoWeb = $interna->cargar([
+    'cliente' => 'Cliente Promo Web', 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => [], 'inicio' => '2099-06-26T10:00', 'duracion' => 45,
+    'promocion_id' => '201', 'promocion_nombre' => null,
+], '101');
+// Turno con promoción oculta en web pero vigente (solo agenda)
+$turnoPromoAgenda = $interna->cargar([
+    'cliente' => 'Cliente Promo Solo Agenda', 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => [], 'inicio' => '2099-06-26T11:30', 'duracion' => 45,
+    'promocion_id' => '202', 'promocion_nombre' => null,
+], '101');
+// Turno con promoción del momento (texto libre, sin promocion_id)
+$turnoPromoMomento = $interna->cargar([
+    'cliente' => 'Cliente Promo Momento', 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => [], 'inicio' => '2099-06-26T13:00', 'duracion' => 45,
+    'promocion_id' => null, 'promocion_nombre' => 'Descuento cumpleañera',
+], '101');
+
+$turnosDiaPromo = array_column($interna->consultar('2099-06-26')['turnos'], null, 'id');
+verificar($turnosDiaPromo[$turnoPromoWeb]['promocion_id'] === '201' && $turnosDiaPromo[$turnoPromoWeb]['promocion_nombre'] === 'Promo web vigente', 'Debe guardar promoción de catálogo vigente.');
+verificar($turnosDiaPromo[$turnoPromoAgenda]['promocion_id'] === '202' && $turnosDiaPromo[$turnoPromoAgenda]['promocion_nombre'] === 'Promo solo agenda', 'Debe permitir aplicar una promoción oculta en web pero vigente.');
+verificar($turnosDiaPromo[$turnoPromoMomento]['promocion_id'] === null && $turnosDiaPromo[$turnoPromoMomento]['promocion_nombre'] === 'Descuento cumpleañera', 'Debe guardar promoción del momento en texto libre.');
+
+// buscarTurnos() también devuelve promoción
+$busquedaPromo = $interna->buscarTurnos('Cliente Promo Momento', null);
+verificar(($busquedaPromo['turnos'][0]['promocion_nombre'] ?? null) === 'Descuento cumpleañera', 'buscarTurnos() debe incluir promocion_nombre.');
+
+// Rechazar promoción no vigente o eliminada en turno nuevo
+foreach (['203', '204'] as $promoInvalida) {
+    try {
+        $interna->cargar([
+            'cliente' => 'Cliente Promo Inválida', 'servicio' => '101', 'espacio' => '102',
+            'profesionales' => [], 'inicio' => '2099-06-26T15:00', 'duracion' => 45,
+            'promocion_id' => $promoInvalida, 'promocion_nombre' => null,
+        ], '101');
+        throw new RuntimeException('No debe permitir crear un turno con una promoción no vigente o eliminada.');
+    } catch (InvalidArgumentException) {
+    }
+}
+
+// Si la promoción del turno luego pasa a no vigente, editar el turno manteniendo la misma promoción debe funcionar, pero cambiar a otra no vigente no.
+$conexion->executeStatement('UPDATE promociones_portada SET vigente = FALSE, visible = FALSE WHERE id = 201');
+$revPromoWeb = (int) $conexion->fetchOne('SELECT revision FROM turnos_administrativos WHERE id = ?', [$turnoPromoWeb]);
+$interna->cargar([
+    'cliente' => 'Cliente Promo Web Editado', 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => [], 'inicio' => '2099-06-26T10:00', 'duracion' => 45,
+    'promocion_id' => '201', 'promocion_nombre' => null, 'revision' => $revPromoWeb,
+], '101', null, $turnoPromoWeb);
+// Omitir claves de promoción al editar debe preservar la promoción existente
+$revPromoWeb2 = (int) $conexion->fetchOne('SELECT revision FROM turnos_administrativos WHERE id = ?', [$turnoPromoWeb]);
+$interna->cargar([
+    'cliente' => 'Cliente Promo Web Conservado', 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => [], 'inicio' => '2099-06-26T10:00', 'duracion' => 45,
+    'revision' => $revPromoWeb2,
+], '101', null, $turnoPromoWeb);
+$turnoConservado = array_column($interna->consultar('2099-06-26')['turnos'], null, 'id')[$turnoPromoWeb];
+verificar($turnoConservado['promocion_id'] === '201' && $turnoConservado['promocion_nombre'] === 'Promo web vigente', 'Omitir claves de promoción al editar debe conservar la promoción del turno.');
+
+// Servicio no vigente: rechaza turnos nuevos y cambios hacia él, pero permite editar un turno que ya lo tenía
+$conexion->executeStatement('UPDATE servicios_portada SET vigente = FALSE, visible = FALSE WHERE id = 101');
+try {
+    $interna->cargar([
+        'cliente' => 'Cliente Servicio No Vigente', 'servicio' => '101', 'espacio' => '102',
+        'profesionales' => [], 'inicio' => '2099-06-26T16:00', 'duracion' => 45,
+    ], '101');
+    throw new RuntimeException('No debe permitir crear un turno con un servicio no vigente.');
+} catch (InvalidArgumentException $error) {
+    verificar(str_contains($error->getMessage(), 'no está vigente'), 'El mensaje debe indicar que el servicio no está vigente.');
+}
+$revServicioExistente = (int) $conexion->fetchOne('SELECT revision FROM turnos_administrativos WHERE id = ?', [$turnoPromoMomento]);
+$interna->cargar([
+    'cliente' => 'Cliente Promo Momento Editado', 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => [], 'inicio' => '2099-06-26T13:00', 'duracion' => 45,
+    'promocion_id' => null, 'promocion_nombre' => 'Descuento cumpleañera', 'revision' => $revServicioExistente,
+], '101', null, $turnoPromoMomento);
+$conexion->executeStatement('UPDATE servicios_portada SET vigente = TRUE WHERE id = 101');
+fwrite(STDOUT, "PostgreSQL: promociones en turnos y vigencia de servicios/promociones verificadas.\n");
 
 

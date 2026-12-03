@@ -51,7 +51,7 @@ $migracion->up(new Schema());
 foreach ($migracion->getSql() as $consulta) {
     $conexion->executeStatement($consulta->getStatement(), $consulta->getParameters(), $consulta->getTypes());
 }
-$conexion->executeStatement('ALTER TABLE servicios_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ');
+$conexion->executeStatement('ALTER TABLE servicios_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ, ADD vigente BOOLEAN NOT NULL DEFAULT TRUE');
 $conexion->executeStatement("CREATE TABLE recursos (id BIGINT PRIMARY KEY, nombre TEXT NOT NULL, activo BOOLEAN NOT NULL DEFAULT true)");
 $conexion->executeStatement("INSERT INTO recursos (id, nombre, activo) VALUES (1, 'Sala grande', true), (2, 'Box manicura', true), (3, 'Sala inactiva', false)");
 require __DIR__.'/../migrations/Version20261201000300.php';
@@ -241,4 +241,29 @@ foreach (['{"duracion_minima":45,"profesionales_requeridos":1,"espacios_ids":["3
 $peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/configuracion', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"duracion_minima":45,"profesionales_requeridos":1,"espacios_ids":[]}');
 $peticion->setSession($sesion);
 $verificar($controller->configurarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200 && $servicios->obtener($otraPareja)['espacios_ids'] === [], 'Enviar espacios_ids vacío debe quitar la restricción.');
-fwrite(STDOUT, "Visibilidad, edición y espacios habilitados del controlador verificados.\n");
+
+// Vigencia de servicios y su implicancia sobre la visibilidad en web
+$verificar($servicios->obtener($otraPareja)['vigente'] === true && $servicios->obtener($otraPareja)['visible'] === true, 'El servicio comienza vigente y visible.');
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/vigente', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"vigente":false}');
+$peticion->setSession($sesion);
+$verificar($controller->cambiarVigenciaServicio($peticion, (string) $otraPareja)->getStatusCode() === 200, 'Debe marcar el servicio como no vigente.');
+$estadoNoVigente = $servicios->obtener($otraPareja);
+$verificar($estadoNoVigente['vigente'] === false && $estadoNoVigente['visible'] === false, 'Marcar no vigente debe ocultar automáticamente en la web.');
+$verificar(!in_array('Servicio editado', array_column($servicios->listarVisibles(), 'nombre'), true), 'Un servicio no vigente no debe aparecer en la portada.');
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/visible', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"visible":true}');
+$peticion->setSession($sesion);
+$verificar($controller->cambiarVisibilidadServicio($peticion, (string) $otraPareja)->getStatusCode() === 422, 'No debe permitir publicar en la web un servicio no vigente.');
+foreach (['{}', '{"vigente":"false"}', '{'] as $contenidoInvalido) {
+    $peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/vigente', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: $contenidoInvalido);
+    $peticion->setSession($sesion);
+    $verificar(in_array($controller->cambiarVigenciaServicio($peticion, (string) $otraPareja)->getStatusCode(), [400, 422], true), 'Debe rechazar vigencia inválida.');
+}
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/vigente', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"vigente":true}');
+$peticion->setSession($sesion);
+$verificar($controller->cambiarVigenciaServicio($peticion, (string) $otraPareja)->getStatusCode() === 200, 'Debe permitir volver a marcar vigente.');
+$estadoReactivado = $servicios->obtener($otraPareja);
+$verificar($estadoReactivado['vigente'] === true && $estadoReactivado['visible'] === false, 'Reactivar vigencia conserva el servicio oculto hasta publicarlo explícitamente.');
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/visible', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"visible":true}');
+$peticion->setSession($sesion);
+$verificar($controller->cambiarVisibilidadServicio($peticion, (string) $otraPareja)->getStatusCode() === 200 && $servicios->obtener($otraPareja)['visible'] === true, 'Una vez vigente puede volver a mostrarse en la web.');
+fwrite(STDOUT, "Visibilidad, vigencia, edición y espacios habilitados del controlador verificados.\n");

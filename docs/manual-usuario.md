@@ -49,12 +49,13 @@ Desde la Agenda también podés consultar estas instrucciones en **Menú de cuen
 ### Consultar la agenda
 - Alterná entre vista **Día**, **Semana** y **Mes** y navegá con los botones de fecha o **Hoy**.
 - Arriba del día se muestra el estado de cabina en tiempo real (**En sesión** cuando hay un turno en curso o **Próximo turno**).
-- Usá los filtros rápidos (**Todos**, **Por atender**, **Atendidos**, **Seña pendiente**) o el botón **Buscar turnos** para encontrar un cliente por nombre.
+- Usá los filtros rápidos (**Todos**, **Por atender**, **Atendidos**, **Seña pendiente**, **🏷️ Con promoción**) o el botón **Buscar turnos** para encontrar un cliente por nombre.
 - En tu cuenta profesional solo ves tus propios turnos y tus propios horarios no disponibles (respetando la privacidad del resto del equipo).
 
 ### Cargar y editar turnos
 - Tocá **+ Nuevo turno** o tocá directamente cualquier **franja libre** de la grilla horaria: el formulario se abre en ventana modal con la fecha y la hora (formato **24 horas**, sin AM/PM) precargadas.
-- Si tu perfil tiene **servicios habilitados (especialidades)** configurados en Administración, el selector muestra automáticamente los servicios que atendés.
+- Si tu perfil tiene **servicios habilitados (especialidades)** configurados en Administración, el selector muestra automáticamente los servicios vigentes que atendés.
+- Podés indicar si el turno tiene una **Promoción** (opcional): elegí una promoción vigente del catálogo (incluso las marcadas como *solo agenda*) o seleccioná **Otra / promoción del momento…** para escribir una promoción puntual. El distintivo `🏷️` aparece en la grilla, la lista del día, la búsqueda, el modal de asistencia y la Hoja del día.
 - Al elegir un servicio, los **espacios** disponibles se filtran según las salas o boxes habilitados para ese servicio, y se muestra el tiempo de preparación previa/posterior si está configurado.
 - Podés editar o cancelar tus turnos individuales. Los turnos compartidos (**en equipo**) se muestran como solo lectura para profesionales y los gestiona Administración.
 
@@ -72,7 +73,7 @@ Desde la Agenda también podés consultar estas instrucciones en **Menú de cuen
 - Si te quedás sin señal, podés consultar esa copia y cargar turnos nuevos como **pendientes** en el dispositivo; al recuperar conexión, se validan y sincronizan con el servidor (las ediciones, cancelaciones y consultas de disponibilidad requieren conexión).
 
 ### Hoja del día, Mensajes privados y Modo Demo
-- **Hoja del día:** abre una planilla diaria imprimible (o exportable a PDF) con horarios, clientes, teléfonos, señas, avisos de «No contactar» y espacio para notas de gabinete.
+- **Hoja del día:** abre una planilla diaria imprimible (o exportable a PDF) con horarios, clientes, teléfonos, señas, promociones aplicadas, avisos de «No contactar» y espacio para notas de gabinete.
 - **Mensajes privados:** bandeja interna entre integrantes del equipo; solo el remitente y el destinatario pueden leer cada mensaje.
 - **✨ Ver demo:** abre un entorno de práctica en memoria (identificado con un banner superior ámbar) para probar la agenda, la Hoja del día o el aviso de «No contactar» sin modificar datos reales.
 
@@ -87,15 +88,16 @@ Además de todo lo anterior, una cuenta con permiso de administración puede ges
 - **Toque en la grilla:** al tocar un hueco libre se abre **Nuevo turno** y, desde el mismo modal, podés alternar a **Horario no disponible** para bloquear una franja de una profesional sin bloquear el espacio.
 - **Equipos y turnos sin asignar:** al cargar o editar un turno podés dejarlo sin profesional asignada o marcar **Participa más de una profesional**; el selector filtra automáticamente a las profesionales habilitadas para el servicio elegido.
 - **Preparaciones y bloqueos en la grilla:** podés ajustar manualmente el bloque de **Prep. previa** o **Prep. posterior** de un turno, marcar/quitar **feriados** y quitar bloqueos de espacio o de profesional.
-- **Historial del turno:** muestra la cronología de alta, cambios, señas, preparaciones y cancelaciones.
+- **Historial del turno:** muestra la cronología de alta, cambios (incluida la promoción aplicada), señas, preparaciones y cancelaciones.
 
 ### Configuración del centro en `/admin`
 Todos los formularios de alta y edición se abren en ventanas modales.
 
-1. **Servicios (`/admin#servicios`):**
+1. **Servicios (`/admin#servicios`) y Promociones (`/admin#promociones`):**
    - Creá o editá servicios, su duración informativa y cantidad de profesionales requeridos.
    - Definí **tiempos de preparación previa y posterior** propios para cada servicio (o dejá vacío para heredar el respaldo general de `/admin#preparacion`).
    - Marcá **Espacios habilitados** si un servicio solo puede realizarse en determinadas salas o boxes. Si no marcás ninguno, admite cualquier espacio activo.
+   - **Vigente vs. Oculto en web:** tanto servicios como promociones distinguen **Vigencia** (si se pueden aplicar a turnos nuevos) de **Visibilidad en web** (si se muestran en el sitio público). Un ítem **vigente y oculto en web** se puede seguir usando en la agenda (*solo agenda*). Al marcarlo **no vigente**, se oculta automáticamente de la web y deja de ofrecerse para turnos nuevos, conservando intactos los turnos anteriores.
 
 2. **Espacios (`/admin#espacios`):**
    - Creá o editá salas/boxes y su detalle.

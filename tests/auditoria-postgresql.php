@@ -295,4 +295,63 @@ verificar($estFiltro === 200 && is_array($accesosFiltro), 'Filtrar por tipo INGR
 foreach ($accesosFiltro as $ev) {
     verificar($ev['tipo'] === 'INGRESO', 'El filtro por tipo solo debe traer eventos del tipo solicitado.');
 }
-fwrite(STDOUT, "Auditoría de eventos de acceso verificada.\n");
+// 5. Auditoría de promociones en turnos y campo vigente en servicios/promociones.
+[$estPromoCrear, $respPromoCrear] = $ana->pedir('POST', '/api/admin/promociones', [
+    'nombre' => 'Promo Auditoria',
+    'descripcion' => 'Promoción de prueba para auditoría.',
+]);
+verificar($estPromoCrear === 201, 'Ana crea promoción para auditoría: '.$estPromoCrear);
+$promoAudFila = array_values(array_filter(
+    $respPromoCrear['promociones'],
+    static fn (array $p): bool => $p['nombre'] === 'Promo Auditoria',
+))[0] ?? null;
+verificar($promoAudFila !== null, 'Debe devolverse Promo Auditoria en la lista.');
+$promoAudId = (string) $promoAudFila['id'];
+[$estTurnoPromo, $creadoPromo] = $ana->pedir('POST', '/api/admin/agenda/turnos', [
+    'cliente' => 'Sofía Promo',
+    'servicio' => (string) $servId,
+    'espacio' => $espacioId,
+    'profesionales' => [],
+    'inicio' => '2099-06-06T10:00',
+    'duracion' => 60,
+    'sena_pagada' => false,
+    'sena_importe_centavos' => null,
+    'promocion_id' => $promoAudId,
+    'promocion_nombre' => null,
+]);
+verificar($estTurnoPromo === 201, 'Ana crea turno con promoción de catálogo: '.$estTurnoPromo.' '.json_encode($creadoPromo));
+$turnoPromoId = $creadoPromo['id'];
+verificar($laura->pedir('PUT', "/api/admin/agenda/turnos/$turnoPromoId", [
+    'cliente' => 'Sofía Promo',
+    'servicio' => (string) $servId,
+    'espacio' => $espacioId,
+    'profesionales' => [],
+    'inicio' => '2099-06-06T10:00',
+    'duracion' => 60,
+    'sena_pagada' => false,
+    'sena_importe_centavos' => null,
+    'promocion_id' => null,
+    'promocion_nombre' => 'Descuento gabinete',
+    'revision' => 1,
+])[0] === 200, 'Laura cambia la promoción a una promoción del momento.');
+verificar($laura->pedir('PUT', "/api/admin/agenda/turnos/$turnoPromoId", [
+    'cliente' => 'Sofía Promo',
+    'servicio' => (string) $servId,
+    'espacio' => $espacioId,
+    'profesionales' => [],
+    'inicio' => '2099-06-06T10:00',
+    'duracion' => 60,
+    'sena_pagada' => false,
+    'sena_importe_centavos' => null,
+    'promocion_id' => null,
+    'promocion_nombre' => null,
+    'revision' => 2,
+])[0] === 200, 'Laura quita la promoción del turno.');
+[$estHistPromo, $histPromo] = $ana->pedir('GET', "/api/admin/auditoria/turnos/$turnoPromoId");
+verificar($estHistPromo === 200 && count($histPromo['eventos']) === 3, 'El historial registra creación y dos cambios de promoción.');
+verificar(str_contains($histPromo['eventos'][0]['resumen'], 'Promoción quitada (antes Descuento gabinete)'), 'El historial registra la quita de promoción.');
+verificar(str_contains($histPromo['eventos'][1]['resumen'], 'Promoción cambiada de Promo Auditoria a Descuento gabinete'), 'El historial registra el cambio de promoción.');
+verificar(in_array('Promoción: Promo Auditoria', $histPromo['eventos'][2]['cambios'], true), 'La creación registra la promoción inicial.');
+[$estDatosAud, $datosAud] = $ana->pedir('GET', '/api/admin/auditoria/datos');
+verificar($estDatosAud === 200 && array_key_exists('vigente', $datosAud['servicios'][0]) && array_key_exists('vigente', $datosAud['promociones'][0]), 'La auditoría de datos incluye vigente en servicios y promociones.');
+fwrite(STDOUT, "Auditoría de eventos de acceso y promociones verificada.\n");

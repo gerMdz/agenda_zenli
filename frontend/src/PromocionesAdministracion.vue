@@ -116,6 +116,16 @@ function moverPromocion(id, direccion) {
   return ejecutar(() => solicitar(`/api/admin/promociones/${id}/orden`, 'PATCH', { direccion }))
 }
 
+function cambiarVigencia(promocion) {
+  const siguiente = !promocion.vigente
+  return ejecutar(async () => {
+    await solicitar(`/api/admin/promociones/${promocion.id}/vigencia`, 'PATCH', { vigente: siguiente })
+    mensaje.value = siguiente
+      ? 'Promoción marcada como vigente. Ya puede aplicarse en turnos.'
+      : (promocion.visible ? 'Promoción marcada como no vigente y ocultada de la web.' : 'Promoción marcada como no vigente.')
+  })
+}
+
 onMounted(() => ejecutar(() => solicitar('/api/admin/promociones')))
 onBeforeUnmount(limpiarImagen)
 </script>
@@ -123,14 +133,16 @@ onBeforeUnmount(limpiarImagen)
 <template>
   <section class="panel-promociones" aria-labelledby="titulo-promociones-admin">
     <div class="avisos"><p v-if="error && !abierto" class="error" role="alert">{{ error }}</p><p v-if="mensaje && !abierto" class="mensaje" role="status">{{ mensaje }}</p></div>
-    <div class="cabecera"><h2 id="titulo-promociones-admin">Promociones de la portada</h2><button type="button" class="secundario" :disabled="ocupado" @click="editar()">+ Nueva promoción</button></div>
+    <div class="cabecera"><h2 id="titulo-promociones-admin">Promociones</h2><button type="button" class="secundario" :disabled="ocupado" @click="editar()">+ Nueva promoción</button></div>
+    <p class="ayuda-estados"><small><strong>Vigente</strong> indica si puede aplicarse en nuevos turnos. <strong>Visible en web</strong> controla si aparece en el sitio público (solo promociones vigentes pueden mostrarse en la web).</small></p>
     <ul class="lista">
-      <li v-for="(promocion, index) in promociones" :key="promocion.id" :class="{ oculto: !promocion.visible }">
-        <div class="promocion-info"><span class="promocion-orden">{{ index + 1 }}</span><div class="promocion-detalle"><strong>{{ promocion.nombre }}</strong><small>{{ promocion.descripcion }}</small><small v-if="resumenAuditoria(promocion.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(promocion.auditoria, true) }}</small><span :class="['badge', { 'sin-imagen': !promocion.imagen_version }]">{{ promocion.imagen_version ? 'con imagen' : 'sin imagen' }}</span></div></div>
+      <li v-for="(promocion, index) in promociones" :key="promocion.id" :class="{ oculto: !promocion.vigente || !promocion.visible }">
+        <div class="promocion-info"><span class="promocion-orden">{{ index + 1 }}</span><div class="promocion-detalle"><strong>{{ promocion.nombre }}</strong><small>{{ promocion.descripcion }}</small><small v-if="resumenAuditoria(promocion.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(promocion.auditoria, true) }}</small><div class="badges-promocion"><span :class="['badge', promocion.vigente ? '' : 'sin-imagen']">{{ promocion.vigente ? 'Vigente' : 'No vigente' }}</span><span :class="['badge', promocion.visible ? '' : 'badge-aviso']">{{ promocion.visible ? 'Visible en web' : (promocion.vigente ? 'Oculta en web (solo agenda)' : 'Oculta en web') }}</span><span :class="['badge', { 'sin-imagen': !promocion.imagen_version }]">{{ promocion.imagen_version ? 'con imagen' : 'sin imagen' }}</span></div></div></div>
         <div class="promocion-acciones">
           <button type="button" class="secundario icono" :disabled="ocupado || index === 0" title="Mover arriba" :aria-label="`Mover ${promocion.nombre} arriba`" @click="moverPromocion(promocion.id, -1)">↑</button>
           <button type="button" class="secundario icono" :disabled="ocupado || index === promociones.length - 1" title="Mover abajo" :aria-label="`Mover ${promocion.nombre} abajo`" @click="moverPromocion(promocion.id, 1)">↓</button>
-          <button type="button" class="secundario" :disabled="ocupado" @click="ejecutar(() => solicitar(`/api/admin/promociones/${promocion.id}/visibilidad`, 'PATCH', { visible: !promocion.visible }))">{{ promocion.visible ? 'Ocultar' : 'Mostrar' }}</button>
+          <button type="button" class="secundario" :disabled="ocupado" @click="cambiarVigencia(promocion)">{{ promocion.vigente ? 'Marcar no vigente' : 'Marcar vigente' }}</button>
+          <button type="button" class="secundario" :disabled="ocupado || (!promocion.visible && !promocion.vigente)" :title="!promocion.vigente ? 'Marcá la promoción como vigente para poder mostrarla en la web' : undefined" @click="ejecutar(() => solicitar(`/api/admin/promociones/${promocion.id}/visibilidad`, 'PATCH', { visible: !promocion.visible }))">{{ promocion.visible ? 'Ocultar en web' : 'Mostrar en web' }}</button>
           <button type="button" class="secundario" :disabled="ocupado" @click="editar(promocion)">Editar</button>
           <button type="button" class="peligro" :disabled="ocupado" @click="eliminar(promocion)">Eliminar</button>
         </div>
@@ -144,7 +156,7 @@ onBeforeUnmount(limpiarImagen)
     </div>
     <div class="modal-avisos" aria-live="polite"><p v-if="error" class="error inline" role="alert">{{ error }}</p><p v-if="mensaje" class="mensaje" role="status">{{ mensaje }}</p></div>
     <form class="formulario-promocion" @submit.prevent="guardar">
-      <h3>Información para la portada</h3>
+      <h3>Información de la promoción</h3>
       <label for="promocion-nombre">Nombre</label>
       <input id="promocion-nombre" v-model="nombre" minlength="2" maxlength="100" :disabled="ocupado" required>
       <label for="promocion-descripcion">Descripción</label>
@@ -155,7 +167,7 @@ onBeforeUnmount(limpiarImagen)
       <input :key="versionFormulario" id="promocion-imagen" type="file" accept="image/jpeg,image/png,image/webp" :disabled="ocupado || eliminarImagen" @change="elegirImagen">
       <label v-if="editando?.imagen_version" class="casilla"><input v-model="eliminarImagen" type="checkbox" :disabled="ocupado || !!archivo"> Eliminar imagen actual</label>
       <small v-if="editando">Subí una nueva imagen para reemplazar la actual o marcá para eliminarla. JPG, PNG o WebP, hasta 4 MB y 6000 píxeles por lado.</small>
-      <template v-else><small>JPG, PNG o WebP, hasta 4 MB y 6000 píxeles por lado. La imagen es opcional.</small><small>Las promociones nuevas se crean ocultas.</small></template>
+      <template v-else><small>JPG, PNG o WebP, hasta 4 MB y 6000 píxeles por lado. La imagen es opcional.</small><small>Las promociones nuevas se crean vigentes para la agenda y ocultas en la web hasta que decidas mostrarlas.</small></template>
       <div class="acciones"><button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">{{ editando ? 'Guardar cambios' : 'Crear promoción' }}</button></div>
     </form>
     <div class="modal-pie"><button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="cerrarFormulario">Cerrar</button></div>
@@ -166,21 +178,24 @@ onBeforeUnmount(limpiarImagen)
 <style scoped>
 .panel-promociones { background: #fffaf1; padding: clamp(1rem, 3vw, 1.6rem); border: 1px solid #e4dac3; border-radius: .9rem; }
 .cabecera { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.ayuda-estados { margin: .25rem 0 0; }
 h2 { font-family: Georgia, serif; margin: 0 0 .4rem; }
 h3 { margin: 0 0 .4rem; font-size: 1rem; overflow-wrap: anywhere; }
 .acciones { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .lista { margin: .75rem 0 0; padding: 0; list-style: none; }
 .lista li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 0; border-bottom: 1px solid #e4dac3; font-size: .88rem; }
-.lista li.oculto { opacity: .5; }
+.lista li.oculto { opacity: .68; }
 .promocion-info { display: flex; align-items: center; gap: .6rem; min-width: 0; }
 .promocion-orden { width: 1.6rem; height: 1.6rem; display: flex; align-items: center; justify-content: center; background: #214d3a; color: #fffdfa; border-radius: 50%; font-size: .75rem; font-weight: 700; flex-shrink: 0; }
 .promocion-detalle { min-width: 0; overflow-wrap: anywhere; }
 .promocion-detalle strong, .promocion-detalle small { display: block; }
 .promocion-detalle small { white-space: pre-wrap; }
-.promocion-acciones { display: flex; align-items: center; gap: .35rem; flex-shrink: 0; }
+.badges-promocion { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .25rem; }
+.promocion-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; flex-shrink: 0; justify-content: flex-end; }
 .promocion-acciones button.icono { padding: .3rem .45rem; font-size: .9rem; }
-.badge { display: inline-block; font-size: .7rem; padding: .1rem .4rem; border-radius: .3rem; background: #e4efdf; color: #194832; margin-left: .3rem; }
+.badge { display: inline-block; font-size: .7rem; padding: .1rem .4rem; border-radius: .3rem; background: #e4efdf; color: #194832; }
 .badge.sin-imagen { background: #f9e3df; color: #75271f; }
+.badge.badge-aviso { background: #faebd4; color: #6e4410; }
 .vacio { color: #526255; font-style: italic; margin: 1rem 0 0; }
 small { font-size: .79rem; color: #526255; }
 dialog { width: min(42rem, calc(100% - 2rem)); max-height: min(90svh, 60rem); box-sizing: border-box; padding: clamp(1.2rem, 4vw, 2rem); border: 1px solid #e4dac3; border-radius: 1.1rem; background: #fffaf1; color: #15372a; box-shadow: 0 1.5rem 5rem #08271c55; }

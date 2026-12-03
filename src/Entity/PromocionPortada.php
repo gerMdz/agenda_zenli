@@ -23,6 +23,9 @@ class PromocionPortada
     #[ORM\Column(type: 'boolean')]
     public bool $visible = false;
 
+    #[ORM\Column(type: 'boolean', options: ['default' => true])]
+    public bool $vigente = true;
+
     #[ORM\Column(type: 'boolean')]
     public bool $eliminado = false;
 

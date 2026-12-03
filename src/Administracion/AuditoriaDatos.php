@@ -31,10 +31,10 @@ final readonly class AuditoriaDatos
             'SELECT modo, actualizado_por::text AS actualizado_por, actualizado_en FROM presentacion_profesionales_config WHERE id = 1',
         ) ?: null;
         $servicios = $this->conexion->fetchAllAssociative(
-            'SELECT id, nombre, visible, creado_por, creado_en, actualizado_por, actualizado_en FROM servicios_portada ORDER BY orden, id',
+            'SELECT id, nombre, visible, vigente, creado_por, creado_en, actualizado_por, actualizado_en FROM servicios_portada ORDER BY orden, id',
         );
         $promociones = $this->conexion->fetchAllAssociative(
-            'SELECT id, nombre, visible, eliminado, creado_por, creado_en, actualizado_por, actualizado_en FROM promociones_portada ORDER BY eliminado, orden, id',
+            'SELECT id, nombre, visible, vigente, eliminado, creado_por, creado_en, actualizado_por, actualizado_en FROM promociones_portada ORDER BY eliminado, orden, id',
         );
         $espacios = $this->conexion->fetchAllAssociative(
             'SELECT id::text AS id, nombre, activo, creado_por::text AS creado_por, creado_en, actualizado_por::text AS actualizado_por, actualizado_en FROM recursos ORDER BY nombre, id',
@@ -92,12 +92,14 @@ final readonly class AuditoriaDatos
                 'id' => (int) $s['id'],
                 'nombre' => $s['nombre'],
                 'visible' => (bool) $s['visible'],
+                'vigente' => (bool) $s['vigente'],
                 'auditoria' => $this->autores->auditoria($s['creado_por'], $s['creado_en'], $s['actualizado_por'], $s['actualizado_en'], $mapa),
             ], $servicios),
             'promociones' => array_map(fn (array $p): array => [
                 'id' => (int) $p['id'],
                 'nombre' => $p['nombre'],
                 'visible' => (bool) $p['visible'],
+                'vigente' => (bool) $p['vigente'],
                 'eliminado' => (bool) $p['eliminado'],
                 'auditoria' => $this->autores->auditoria($p['creado_por'], $p['creado_en'], $p['actualizado_por'], $p['actualizado_en'], $mapa),
             ], $promociones),

@@ -56,12 +56,17 @@ export function generarDatosDemo(fechaReferencia, usuario) {
   }
 
   const servicios = [
-    { id: '1', nombre: 'Descontracturante', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [] },
-    { id: '2', nombre: 'Relajante', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [] },
-    { id: '3', nombre: 'Mixto', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [] },
-    { id: '4', nombre: 'Tailandés', duracion_minima: 90, profesionales_requeridos: 1, espacios_ids: [] },
-    { id: '5', nombre: 'Bruxismo cervicocraneofacial', duracion_minima: 45, profesionales_requeridos: 1, espacios_ids: [] },
-    { id: '6', nombre: 'Reflexología de pies', duracion_minima: 45, profesionales_requeridos: 1, espacios_ids: [] },
+    { id: '1', nombre: 'Descontracturante', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [], vigente: true },
+    { id: '2', nombre: 'Relajante', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [], vigente: true },
+    { id: '3', nombre: 'Mixto', duracion_minima: 60, profesionales_requeridos: 1, espacios_ids: [], vigente: true },
+    { id: '4', nombre: 'Tailandés', duracion_minima: 90, profesionales_requeridos: 1, espacios_ids: [], vigente: true },
+    { id: '5', nombre: 'Bruxismo cervicocraneofacial', duracion_minima: 45, profesionales_requeridos: 1, espacios_ids: [], vigente: true },
+    { id: '6', nombre: 'Reflexología de pies', duracion_minima: 45, profesionales_requeridos: 1, espacios_ids: [], vigente: true },
+  ]
+
+  const promociones = [
+    { id: 'demo-promo-1', nombre: 'Promo ejemplo portada', visible: true, vigente: true },
+    { id: 'demo-promo-2', nombre: 'Beneficio ejemplo solo agenda', visible: false, vigente: true },
   ]
 
   const profesionales = [
@@ -90,6 +95,8 @@ export function generarDatosDemo(fechaReferencia, usuario) {
       asistencia: 'atendido',
       sena_pagada: true,
       sena_importe_centavos: '500000',
+      promocion_id: null,
+      promocion_nombre: null,
       espacio_id: '1',
       espacio: 'Sala principal',
       equipo: ['1'],
@@ -115,6 +122,8 @@ export function generarDatosDemo(fechaReferencia, usuario) {
       asistencia: esHoy && (ahora >= new Date(t2Inicio) && ahora < new Date(t2Fin)) ? 'programado' : 'programado',
       sena_pagada: true,
       sena_importe_centavos: '500000',
+      promocion_id: 'demo-promo-1',
+      promocion_nombre: 'Promo ejemplo portada',
       espacio_id: '1',
       espacio: 'Sala principal',
       equipo: ['2'],
@@ -140,6 +149,8 @@ export function generarDatosDemo(fechaReferencia, usuario) {
       asistencia: 'programado',
       sena_pagada: false,
       sena_importe_centavos: null,
+      promocion_id: null,
+      promocion_nombre: null,
       espacio_id: '1',
       espacio: 'Sala principal',
       equipo: ['1'],
@@ -165,6 +176,8 @@ export function generarDatosDemo(fechaReferencia, usuario) {
       asistencia: 'programado',
       sena_pagada: false,
       sena_importe_centavos: '600000',
+      promocion_id: null,
+      promocion_nombre: 'Promoción del momento (demo)',
       espacio_id: '1',
       espacio: 'Sala principal',
       equipo: ['2'],
@@ -190,6 +203,8 @@ export function generarDatosDemo(fechaReferencia, usuario) {
       asistencia: 'programado',
       sena_pagada: true,
       sena_importe_centavos: '800000',
+      promocion_id: null,
+      promocion_nombre: null,
       espacio_id: '1',
       espacio: 'Sala principal',
       equipo: ['1'],
@@ -239,6 +254,7 @@ export function generarDatosDemo(fechaReferencia, usuario) {
 
   return {
     servicios,
+    promociones,
     profesionales,
     espacios,
     preparacion: {

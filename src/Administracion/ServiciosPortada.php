@@ -212,16 +212,42 @@ final class ServiciosPortada
 
     public function cambiarVisibilidad(int $id, bool $visible, string $autor): void
     {
-        $servicio = $this->buscar($id);
-        if ($servicio === null) {
-            throw new InvalidArgumentException('El servicio no existe.');
-        }
-        if ($visible && mb_strlen($servicio->descripcionCorta) < 5) {
-            throw new InvalidArgumentException('Completá la descripción del servicio antes de mostrarlo en la portada.');
-        }
-        $servicio->visible = $visible;
-        $this->auditar($servicio, $autor);
-        $this->entidades->flush();
+        $this->conexion->transactional(function () use ($id, $visible, $autor): void {
+            $servicio = $this->entidades->createQuery('SELECT s FROM App\Entity\ServicioPortada s WHERE s.id = :id')
+                ->setParameter('id', $id)->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+            if (!$servicio instanceof ServicioPortada) {
+                throw new InvalidArgumentException('El servicio no existe.');
+            }
+            if ($visible && !$servicio->vigente) {
+                throw new InvalidArgumentException('Marcá el servicio como vigente antes de mostrarlo en la portada.');
+            }
+            if ($visible && mb_strlen($servicio->descripcionCorta) < 5) {
+                throw new InvalidArgumentException('Completá la descripción del servicio antes de mostrarlo en la portada.');
+            }
+            $servicio->visible = $visible;
+            $this->auditar($servicio, $autor);
+            $this->entidades->flush();
+        });
+    }
+
+    public function cambiarVigencia(int $id, bool $vigente, string $autor): void
+    {
+        $this->conexion->transactional(function () use ($id, $vigente, $autor): void {
+            // Bloqueo PESSIMISTIC_WRITE en servicios_portada para serializar con AgendaAdministrativa::cargar() (PESSIMISTIC_READ).
+            $servicio = $this->entidades->createQuery('SELECT s FROM App\Entity\ServicioPortada s WHERE s.id = :id')
+                ->setParameter('id', $id)->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+            if (!$servicio instanceof ServicioPortada) {
+                throw new InvalidArgumentException('El servicio no existe.');
+            }
+            $servicio->vigente = $vigente;
+            if (!$vigente) {
+                $servicio->visible = false;
+            }
+            $this->auditar($servicio, $autor);
+            $this->entidades->flush();
+        });
     }
 
     /** @param list<string>|null $espaciosIds */
@@ -298,7 +324,7 @@ final class ServiciosPortada
 
     private function consulta(bool $visibles = false): array
     {
-        $query = $this->entidades->createQuery('SELECT s FROM App\Entity\ServicioPortada s'.($visibles ? ' WHERE s.visible = true' : '').' ORDER BY s.orden ASC, s.id ASC');
+        $query = $this->entidades->createQuery('SELECT s FROM App\Entity\ServicioPortada s'.($visibles ? ' WHERE s.visible = true AND s.vigente = true' : '').' ORDER BY s.orden ASC, s.id ASC');
         $query->setHint(Query::HINT_REFRESH, true);
         return $query->getResult();
     }
@@ -369,6 +395,7 @@ final class ServiciosPortada
         if (!$publica) {
             $fila += [
                 'visible' => $servicio->visible,
+                'vigente' => $servicio->vigente,
                 'espacios_ids' => $espaciosIds,
                 'actualizado_por' => $servicio->actualizadoPor,
                 'actualizado_en' => $servicio->actualizadoEn->format('Y-m-d H:i:s.uP'),

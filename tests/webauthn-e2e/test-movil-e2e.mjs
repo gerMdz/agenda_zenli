@@ -207,11 +207,14 @@ async function verificarMovil() {
     const puntoLibre = await page.$eval('.carril.seleccionado', (el) => {
       const r = el.getBoundingClientRect()
       const x = r.left + r.width / 2
+      const esCarril = (yEval) => {
+        const hit = document.elementFromPoint(x, yEval)
+        return hit === el || hit?.classList?.contains('carril')
+      }
       for (let pct = 0.08; pct <= 0.92; pct += 0.04) {
         const y = r.top + r.height * pct
-        if (y < 20 || y > window.innerHeight - 20) continue
-        const hit = document.elementFromPoint(x, y)
-        if (hit === el || hit?.classList?.contains('carril')) {
+        if (y < 36 || y > window.innerHeight - 36) continue
+        if (esCarril(y) && esCarril(y - 16) && esCarril(y + 16)) {
           return { x, y }
         }
       }

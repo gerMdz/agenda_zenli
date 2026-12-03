@@ -171,12 +171,13 @@ function alTocarCarril(dia, evento) {
           <span>＋ {{ textoMinutos(franjaHover.inicio) }}</span>
         </div>
         <button v-for="evento in dia.eventos" :key="evento.turno.id" type="button" class="tarjeta"
-          :class="[tipo(evento.turno), { breve: evento.fin - evento.inicio < 36 }]" :style="posicion(evento)" :disabled="ocupado"
-          :aria-label="hora(evento.turno.inicio) + ', ' + titulo(evento.turno) + ', ' + detalle(evento.turno)"
+          :class="[tipo(evento.turno), { breve: evento.fin - evento.inicio < 36, 'con-promocion': !!evento.turno.promocion_nombre }]" :style="posicion(evento)" :disabled="ocupado"
+          :title="evento.turno.promocion_nombre ? `${titulo(evento.turno)} · ${detalle(evento.turno)} · Promoción: ${evento.turno.promocion_nombre}` : undefined"
+          :aria-label="hora(evento.turno.inicio) + ', ' + titulo(evento.turno) + ', ' + detalle(evento.turno) + (evento.turno.promocion_nombre ? ', promoción ' + evento.turno.promocion_nombre : '')"
           @click.stop="emit('ver-turno', dia.clave, evento.turno.id)">
-          <time>{{ hora(evento.turno.inicio) }}</time>
+          <time>{{ hora(evento.turno.inicio) }}<span v-if="evento.turno.promocion_nombre" class="marca-promo" aria-hidden="true"> 🏷️</span></time>
           <strong>{{ titulo(evento.turno) }}</strong>
-          <small>{{ detalle(evento.turno) }}</small>
+          <small>{{ detalle(evento.turno) }}<template v-if="evento.turno.promocion_nombre"> · {{ evento.turno.promocion_nombre }}</template></small>
         </button>
       </div>
     </div>

@@ -360,6 +360,27 @@ final readonly class AdministracionController
         return $this->respuesta(['servicios' => $this->servicios->listar()]);
     }
 
+    #[Route('/servicios/{id}/vigente', requirements: ['id' => '[1-9][0-9]{0,18}'], methods: ['PATCH'])]
+    public function cambiarVigenciaServicio(Request $peticion, string $id): JsonResponse
+    {
+        $usuario = $this->sesion->actual();
+
+        try {
+            $datos = $peticion->toArray();
+            $vigente = $datos['vigente'] ?? null;
+            if (!is_bool($vigente)) {
+                throw new InvalidArgumentException('Indicá si el servicio queda vigente o no vigente.');
+            }
+            $this->servicios->cambiarVigencia((int) $id, $vigente, $usuario['id']);
+        } catch (JsonException) {
+            return $this->error('Indicá si el servicio queda vigente o no vigente.', 400);
+        } catch (InvalidArgumentException $error) {
+            return $this->error($error->getMessage(), 422);
+        }
+
+        return $this->respuesta(['servicios' => $this->servicios->listar()]);
+    }
+
     private function error(string $mensaje, int $estado): JsonResponse
     {
         return $this->respuesta(['error' => $mensaje], $estado);

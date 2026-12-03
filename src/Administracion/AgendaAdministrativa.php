@@ -13,6 +13,7 @@ use App\Entity\OcupacionRecurso;
 use App\Entity\PoliticaReserva;
 use App\Entity\PreparacionAgenda;
 use App\Entity\Profesional;
+use App\Entity\PromocionPortada;
 use App\Entity\ServicioPortada;
 use App\Entity\TurnoAdministrativo;
 use App\Entity\UsuarioInterno;
@@ -58,7 +59,8 @@ final readonly class AgendaAdministrativa
             SELECT t.id AS id, t.servicioNombre AS servicio, t.clienteNombre AS cliente, t.clienteId AS cliente_id, t.inicio AS inicio, t.fin AS fin,
                    t.revision AS revision, t.asistencia AS asistencia, t.servicioId AS servicio_id, e.id AS espacio_id, e.nombre AS espacio,
                    t.profesionalesRequeridos AS profesionales_requeridos, t.senaPagada AS sena_pagada,
-                   t.senaImporteCentavos AS sena_importe_centavos
+                   t.senaImporteCentavos AS sena_importe_centavos,
+                   t.promocionId AS promocion_id, t.promocionNombre AS promocion_nombre
             FROM App\\Entity\\OcupacionRecurso o JOIN o.turno t JOIN o.espacio e
             WHERE t.inicio < :hasta AND t.fin > :desde AND t.canceladoEn IS NULL $propio
             ORDER BY t.inicio, t.id
@@ -125,6 +127,8 @@ final readonly class AgendaAdministrativa
                 'profesionales' => implode(', ', $equipos[$fila['id']]['nombres'] ?? []),
                 'profesionales_requeridos' => $requeridos, 'sena_pagada' => $fila['sena_pagada'],
                 'sena_importe_centavos' => self::texto($fila['sena_importe_centavos']),
+                'promocion_id' => self::texto($fila['promocion_id']),
+                'promocion_nombre' => $fila['promocion_nombre'],
                 'equipo_incompleto' => $requeridos === null || count($equipo) < $requeridos,
                 'editable' => $propia === null || $equipo === [$propia],
             ];
@@ -169,8 +173,15 @@ final readonly class AgendaAdministrativa
         ], $filas);
 
         $servicios = $this->entidades->createQuery(<<<'DQL'
-            SELECT s.id AS id, s.nombre AS nombre, s.duracionMinima AS duracion_minima, s.profesionalesRequeridos AS profesionales_requeridos
+            SELECT s.id AS id, s.nombre AS nombre, s.duracionMinima AS duracion_minima, s.profesionalesRequeridos AS profesionales_requeridos,
+                   s.vigente AS vigente
             FROM App\Entity\ServicioPortada s ORDER BY s.orden, s.nombre
+            DQL)->getArrayResult();
+        $promociones = $this->entidades->createQuery(<<<'DQL'
+            SELECT p.id AS id, p.nombre AS nombre, p.visible AS visible, p.vigente AS vigente
+            FROM App\Entity\PromocionPortada p
+            WHERE p.eliminado = false
+            ORDER BY p.orden, p.nombre, p.id
             DQL)->getArrayResult();
         $espaciosPorServicio = [];
         foreach ($this->entidades->getConnection()->fetchAllAssociative(<<<'SQL'
@@ -201,6 +212,15 @@ final readonly class AgendaAdministrativa
             'servicios' => array_map(
                 static fn (array $s): array => ['id' => (string) $s['id']] + $s + ['espacios_ids' => $espaciosPorServicio[(string) $s['id']] ?? []],
                 $servicios,
+            ),
+            'promociones' => array_map(
+                static fn (array $p): array => [
+                    'id' => (string) $p['id'],
+                    'nombre' => $p['nombre'],
+                    'visible' => (bool) $p['visible'],
+                    'vigente' => (bool) $p['vigente'],
+                ],
+                $promociones,
             ),
             'profesionales' => array_map(static fn (array $p): array => [
                 'id' => (string) $p['id'], 'nombre' => $p['nombre'], 'tiene_cuenta' => $p['usuario'] === null ? 0 : 1,
@@ -271,7 +291,8 @@ final readonly class AgendaAdministrativa
         }
         $turnos = $this->entidades->getConnection()->fetchAllAssociative(<<<SQL
             SELECT t.id::text AS id, t.cliente_id::text AS cliente_id, t.cliente_nombre AS cliente, t.servicio_nombre AS servicio,
-                   t.inicio, t.fin, t.asistencia, c.telefono AS cliente_telefono, COALESCE(c.no_contactar, FALSE) AS cliente_no_contactar
+                   t.inicio, t.fin, t.asistencia, t.promocion_id::text AS promocion_id, t.promocion_nombre,
+                   c.telefono AS cliente_telefono, COALESCE(c.no_contactar, FALSE) AS cliente_no_contactar
             FROM turnos_administrativos t
             LEFT JOIN clientes c ON c.id = t.cliente_id
             WHERE t.cancelado_en IS NULL
@@ -758,6 +779,33 @@ final readonly class AgendaAdministrativa
             throw new InvalidArgumentException('Ingresá una seña válida en centavos.');
         }
 
+        $tienePromocion = array_key_exists('promocion_id', $datos) || array_key_exists('promocion_nombre', $datos);
+        $promocionIdRaw = $datos['promocion_id'] ?? null;
+        $promocionId = null;
+        if ($promocionIdRaw !== null && $promocionIdRaw !== '') {
+            if (is_int($promocionIdRaw)) {
+                $promocionIdRaw = (string) $promocionIdRaw;
+            }
+            if (!is_string($promocionIdRaw) || preg_match('/\A[1-9][0-9]{0,9}\z/', $promocionIdRaw) !== 1 || (int) $promocionIdRaw > 2147483647) {
+                throw new InvalidArgumentException('Elegí una promoción válida.');
+            }
+            $promocionId = $promocionIdRaw;
+        }
+        $promocionNombreRaw = $datos['promocion_nombre'] ?? null;
+        $promocionNombre = null;
+        if ($promocionNombreRaw !== null) {
+            if (!is_string($promocionNombreRaw)) {
+                throw new InvalidArgumentException('Ingresá un nombre de promoción válido.');
+            }
+            $promocionLimpia = trim($promocionNombreRaw);
+            if ($promocionLimpia !== '') {
+                if (preg_match('/\A[^\x00]{1,100}\z/u', $promocionLimpia) !== 1) {
+                    throw new InvalidArgumentException('La promoción puede tener hasta 100 caracteres.');
+                }
+                $promocionNombre = $promocionLimpia;
+            }
+        }
+
         $operacion = $datos['operacion'] ?? null;
         if ($operacion !== null && ($editar !== null || !is_string($operacion)
             || preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/', $operacion) !== 1)) {
@@ -766,9 +814,10 @@ final readonly class AgendaAdministrativa
         $huella = $operacion === null ? null : hash('sha256', serialize([
             $servicio, $espacio, $equipo, trim($cliente), $inicio->format(DATE_ATOM), $duracion, $pagada, $importe,
             ...($clienteId === null ? [] : [$clienteId]),
+            ...($promocionId === null && $promocionNombre === null ? [] : [$promocionId, $promocionNombre]),
         ]));
 
-        return $this->conConcurrencia(fn (): string => TransaccionEntidades::ejecutar($this->entidades, function () use ($servicio, $espacio, $equipo, $cliente, $clienteId, $inicio, $duracion, $autor, $propia, $editar, $revision, $datos, $pagada, $importe, $operacion, $huella): string {
+        return $this->conConcurrencia(fn (): string => TransaccionEntidades::ejecutar($this->entidades, function () use ($servicio, $espacio, $equipo, $cliente, $clienteId, $inicio, $duracion, $autor, $propia, $editar, $revision, $datos, $pagada, $importe, $tienePromocion, $promocionId, $promocionNombre, $operacion, $huella): string {
             $conexion = $this->entidades->getConnection();
             if ($operacion !== null) {
                 $conexion->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ["alta-turno:$autor:$operacion"]);
@@ -788,7 +837,7 @@ final readonly class AgendaAdministrativa
                 }
             }
             // Orden de bloqueos compartido con AgendaPostgresql, HorariosProfesionales y RepositorioPerfilesProfesionales:
-            // turno (si edita) -> recursos -> servicios_portada -> profesionales (id asc) -> clientes.
+            // turno (si edita) -> recursos -> servicios_portada -> promociones_portada -> profesionales (id asc) -> clientes.
             $anterior = $editar === null ? null : $this->bloquearEditable($editar, $propia, $revision);
             if ($duracion < 20 && ($anterior === null || $anterior['turno']->fin->getTimestamp() - $anterior['turno']->inicio->getTimestamp() !== $duracion * 60)) {
                 throw new InvalidArgumentException('La duración mínima del turno es de 20 minutos.');
@@ -799,6 +848,40 @@ final readonly class AgendaAdministrativa
                 ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
             if (!$configuracion instanceof ServicioPortada) {
                 throw new InvalidArgumentException('Elegí un servicio del catálogo.');
+            }
+            $mismoServicio = $anterior !== null && (string) $anterior['turno']->servicioId === $servicio;
+            if (!$configuracion->vigente && !$mismoServicio) {
+                throw new InvalidArgumentException('El servicio elegido no está vigente para nuevos turnos.');
+            }
+            $promocionIdFinal = null;
+            $promocionNombreFinal = null;
+            if (!$tienePromocion && $anterior !== null) {
+                $promocionIdFinal = $anterior['turno']->promocionId;
+                $promocionNombreFinal = $anterior['turno']->promocionNombre;
+            } elseif ($promocionId !== null) {
+                $mismaPromocion = $anterior !== null && (string) $anterior['turno']->promocionId === $promocionId;
+                $promoEntidad = $this->entidades->createQuery('SELECT p FROM App\Entity\PromocionPortada p WHERE p.id = :id AND p.eliminado = false')
+                    ->setParameter('id', (int) $promocionId)->setLockMode(LockMode::PESSIMISTIC_READ)
+                    ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+                if (!$promoEntidad instanceof PromocionPortada) {
+                    if ($mismaPromocion) {
+                        $promocionIdFinal = $anterior['turno']->promocionId;
+                        $promocionNombreFinal = $anterior['turno']->promocionNombre;
+                    } else {
+                        throw new InvalidArgumentException('Elegí una promoción del catálogo.');
+                    }
+                } else {
+                    if (!$promoEntidad->vigente && !$mismaPromocion) {
+                        throw new InvalidArgumentException('La promoción elegida no está vigente para nuevos turnos.');
+                    }
+                    $promocionIdFinal = $promoEntidad->id;
+                    $promocionNombreFinal = $mismaPromocion
+                        ? ($anterior['turno']->promocionNombre ?? $promoEntidad->nombre)
+                        : $promoEntidad->nombre;
+                }
+            } elseif ($promocionNombre !== null) {
+                $promocionIdFinal = null;
+                $promocionNombreFinal = $promocionNombre;
             }
             $espaciosHabilitados = $conexion->fetchFirstColumn(
                 'SELECT recurso_id::text FROM servicios_portada_espacios WHERE servicio_id = ?',
@@ -910,6 +993,8 @@ final readonly class AgendaAdministrativa
             if (array_key_exists('sena_importe_centavos', $datos)) {
                 $turno->senaImporteCentavos = $importe;
             }
+            $turno->promocionId = $promocionIdFinal;
+            $turno->promocionNombre = $promocionNombreFinal;
 
             $this->ocuparEspacio($recurso, $inicioEspacio, $fin, turno: $turno);
             foreach ($equipo as $profesional) {
@@ -1176,6 +1261,7 @@ final readonly class AgendaAdministrativa
             'creado_por' => $turno->creadoPor, 'creado_en' => $fecha($turno->creadoEn), 'cancelado_en' => $fecha($turno->canceladoEn),
             'revision' => $turno->revision, 'asistencia' => $turno->asistencia, 'profesionales_requeridos' => $turno->profesionalesRequeridos,
             'sena_pagada' => $turno->senaPagada, 'sena_importe_centavos' => $turno->senaImporteCentavos,
+            'promocion_id' => $turno->promocionId, 'promocion_nombre' => $turno->promocionNombre,
             'profesionales' => $anterior['profesionales'],
             'espacios' => array_map($ocupacion, $anterior['espacios']),
             'ocupaciones_profesionales' => array_map(static fn (OcupacionProfesional $o): array => [

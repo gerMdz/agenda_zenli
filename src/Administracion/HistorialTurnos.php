@@ -39,7 +39,8 @@ final readonly class HistorialTurnos
             <<<'SQL'
                 SELECT id::text AS id, servicio_id, servicio_nombre, cliente_nombre, inicio, fin,
                        creado_por::text AS creado_por, creado_en, cancelado_en, revision,
-                       profesionales_requeridos, asistencia, sena_pagada, sena_importe_centavos::text AS sena_importe_centavos
+                       profesionales_requeridos, asistencia, sena_pagada, sena_importe_centavos::text AS sena_importe_centavos,
+                       promocion_id, promocion_nombre
                 FROM turnos_administrativos
                 WHERE id = ?
                 SQL,
@@ -221,7 +222,8 @@ final readonly class HistorialTurnos
             <<<SQL
                 SELECT t.id::text AS id, t.servicio_id, t.servicio_nombre, t.cliente_nombre, t.inicio, t.fin,
                        t.creado_por::text AS creado_por, t.creado_en, t.cancelado_en, t.revision,
-                       t.profesionales_requeridos, t.asistencia, t.sena_pagada, t.sena_importe_centavos::text AS sena_importe_centavos
+                       t.profesionales_requeridos, t.asistencia, t.sena_pagada, t.sena_importe_centavos::text AS sena_importe_centavos,
+                       t.promocion_id, t.promocion_nombre
                 FROM turnos_administrativos t
                 $where
                 ORDER BY GREATEST(t.creado_en, COALESCE((SELECT MAX(e.creado_en) FROM eventos_turnos_administrativos e WHERE e.turno_id = t.id), t.creado_en)) DESC, t.id DESC
@@ -327,6 +329,8 @@ final readonly class HistorialTurnos
                 'asistencia' => $turno['asistencia'],
                 'sena_pagada' => (bool) $turno['sena_pagada'],
                 'sena_importe_centavos' => $turno['sena_importe_centavos'],
+                'promocion_id' => $turno['promocion_id'] ?? null,
+                'promocion_nombre' => $turno['promocion_nombre'] ?? null,
                 'profesionales' => $profesionalesPorTurno[$id] ?? [],
                 'espacios' => $espaciosPorTurno[$id] ?? [],
                 'preparacion' => $preparacionPrincipalPorTurno[$id] ?? null,
@@ -424,6 +428,7 @@ final readonly class HistorialTurnos
             'id' => $turno['id'],
             'cliente' => $turno['cliente_nombre'],
             'servicio' => $turno['servicio_nombre'],
+            'promocion' => $turno['promocion_nombre'] ?? null,
             'inicio' => NombresAutores::instante($turno['inicio']),
             'fin' => NombresAutores::instante($turno['fin']),
             'espacio' => self::nombreEspacio($espacios, $mapaEspacios),
@@ -474,6 +479,12 @@ final readonly class HistorialTurnos
         $espacioInicial = self::nombreEspacio($inicial['espacios'] ?? [], $mapaEspacios);
         if ($espacioInicial !== null) {
             $detallesCreacion[] = 'Espacio: '.$espacioInicial;
+        }
+        $promoInicial = isset($inicial['promocion_nombre']) && is_string($inicial['promocion_nombre']) && trim($inicial['promocion_nombre']) !== ''
+            ? trim($inicial['promocion_nombre'])
+            : null;
+        if ($promoInicial !== null) {
+            $detallesCreacion[] = 'Promoción: '.$promoInicial;
         }
         if ($senaInicialPagada) {
             $detallesCreacion[] = $senaInicialImporte !== null
@@ -748,6 +759,23 @@ final readonly class HistorialTurnos
             $txtAntes = self::nombresProfesionales($profsAntes, $mapaProfesionales) ?: 'Sin asignar';
             $txtDespues = self::nombresProfesionales($profsDespues, $mapaProfesionales) ?: 'Sin asignar';
             $cambios[] = "Profesionales: de $txtAntes a $txtDespues";
+        }
+
+        // 7. Promoción
+        $promoAntes = isset($antes['promocion_nombre']) && is_string($antes['promocion_nombre']) && trim($antes['promocion_nombre']) !== ''
+            ? trim($antes['promocion_nombre'])
+            : null;
+        $promoDespues = isset($despues['promocion_nombre']) && is_string($despues['promocion_nombre']) && trim($despues['promocion_nombre']) !== ''
+            ? trim($despues['promocion_nombre'])
+            : null;
+        if ($promoAntes !== $promoDespues) {
+            if ($promoAntes === null) {
+                $cambios[] = "Promoción agregada: $promoDespues";
+            } elseif ($promoDespues === null) {
+                $cambios[] = "Promoción quitada (antes $promoAntes)";
+            } else {
+                $cambios[] = "Promoción cambiada de $promoAntes a $promoDespues";
+            }
         }
 
         return [$cambios, $cambioSena, $resumenSena];

@@ -1125,7 +1125,23 @@ async function cambiarVisibilidad(id, visible) {
       datos: { visible },
     })
     servicios.value = resultado.servicios
-    mensaje.value = visible ? 'Servicio visible.' : 'Servicio oculto.'
+    mensaje.value = visible ? 'Servicio visible en la web.' : 'Servicio oculto en la web.'
+  })
+}
+
+async function cambiarVigenciaServicio(servicio) {
+  const siguiente = !servicio.vigente
+  return ejecutar(async () => {
+    const resultado = await api(`/api/admin/servicios/${servicio.id}/vigente`, {
+      method: 'PATCH',
+      datos: { vigente: siguiente },
+    })
+    servicios.value = resultado.servicios
+    mensaje.value = siguiente
+      ? 'Servicio marcado como vigente. Ya puede usarse en nuevos turnos.'
+      : (servicio.visible
+          ? 'Servicio marcado como no vigente y ocultado de la web.'
+          : 'Servicio marcado como no vigente. No podrá aplicarse a nuevos turnos.')
   })
 }
 
@@ -1496,7 +1512,7 @@ onBeforeUnmount(() => {
                 <legend>Servicios habilitados</legend>
                 <label v-for="item in servicios" :key="item.id" class="casilla">
                   <input v-model="serviciosProfesional" type="checkbox" :value="String(item.id)" :disabled="ocupado">
-                  <span>{{ item.nombre }}</span>
+                  <span>{{ item.nombre }}<template v-if="item.vigente === false"> (no vigente)</template></span>
                 </label>
                 <small>Si no marcás ninguno, la profesional podrá atender todos los servicios. Si marcás uno o más, solo podrá ser asignada a esos servicios.</small>
               </fieldset>
@@ -1508,7 +1524,7 @@ onBeforeUnmount(() => {
                 <legend>Servicios habilitados</legend>
                 <label v-for="item in servicios" :key="item.id" class="casilla">
                   <input v-model="serviciosProfesional" type="checkbox" :value="String(item.id)" :disabled="ocupado">
-                  <span>{{ item.nombre }}</span>
+                  <span>{{ item.nombre }}<template v-if="item.vigente === false"> (no vigente)</template></span>
                 </label>
                 <small>Si no marcás ninguno, la profesional podrá atender todos los servicios. Si marcás uno o más, solo podrá ser asignada a esos servicios.</small>
               </fieldset>
@@ -1706,17 +1722,23 @@ onBeforeUnmount(() => {
           </div>
 
           <ul class="lista-servicios">
-            <li v-for="(servicio, index) in servicios" :key="servicio.id" :class="{ oculto: serviciosEnPortada && !servicio.visible }">
+            <li v-for="(servicio, index) in servicios" :key="servicio.id" :class="{ oculto: (serviciosEnPortada && !servicio.visible) || !servicio.vigente }">
               <div class="servicio-info">
                 <span v-if="serviciosEnPortada" class="servicio-orden">{{ index + 1 }}</span>
                 <div class="servicio-detalle">
                   <strong>{{ servicio.nombre }}</strong>
                   <template v-if="serviciosEnPortada">
                     <small>{{ servicio.descripcion_corta || 'Falta la descripción para publicar' }}</small>
+                    <span v-if="!servicio.vigente" class="badge sin-imagen">No vigente</span>
+                    <span v-else-if="!servicio.visible" class="badge badge-aviso">Oculto en web</span>
                     <span v-if="servicio.imagen_version" class="badge">con imagen</span>
                     <span v-else class="badge sin-imagen">sin imagen</span>
                   </template>
                   <template v-else>
+                    <div class="badges-servicio">
+                      <span class="badge" :class="{ 'sin-imagen': !servicio.vigente }">{{ servicio.vigente ? 'Vigente' : 'No vigente' }}</span>
+                      <span class="badge" :class="{ 'badge-aviso': !servicio.visible }">{{ servicio.visible ? 'Visible en web' : 'Oculto en web' }}</span>
+                    </div>
                     <small v-if="servicio.duracion_minima == null || servicio.profesionales_requeridos == null">Configuración de agenda incompleta · {{ resumenPreparacionServicio(servicio.id) }}</small>
                     <small v-else>Mínimo {{ servicio.duracion_minima }} min · Profesionales: {{ servicio.profesionales_requeridos }} · {{ resumenPreparacionServicio(servicio.id) }}</small>
                     <small v-if="resumenEspaciosServicio(servicio)">{{ resumenEspaciosServicio(servicio) }}</small>
@@ -1728,8 +1750,19 @@ onBeforeUnmount(() => {
                 <template v-if="serviciosEnPortada">
                 <button type="button" class="secundario icono" :disabled="ocupado || index === 0" title="Mover arriba" @click="moverServicio(servicio.id, -1)">↑</button>
                 <button type="button" class="secundario icono" :disabled="ocupado || index === servicios.length - 1" title="Mover abajo" @click="moverServicio(servicio.id, 1)">↓</button>
-                <button type="button" class="secundario" :disabled="ocupado" @click="cambiarVisibilidad(servicio.id, !servicio.visible)">
+                <button
+                  type="button"
+                  class="secundario"
+                  :disabled="ocupado || (!servicio.visible && !servicio.vigente)"
+                  :title="!servicio.visible && !servicio.vigente ? 'Marcá el servicio como vigente desde Servicios para publicarlo en la web' : undefined"
+                  @click="cambiarVisibilidad(servicio.id, !servicio.visible)"
+                >
                   {{ servicio.visible ? 'Ocultar' : 'Mostrar' }}
+                </button>
+                </template>
+                <template v-else>
+                <button type="button" class="secundario" :disabled="ocupado" @click="cambiarVigenciaServicio(servicio)">
+                  {{ servicio.vigente ? 'Marcar no vigente' : 'Marcar vigente' }}
                 </button>
                 </template>
                 <button type="button" class="secundario" :disabled="ocupado" @click="iniciarEdicion(servicio)">Editar</button>
@@ -1904,9 +1937,11 @@ small { font-size: .79rem; color: #526255; }
 .servicio-detalle { min-width: 0; }
 .servicio-detalle strong { display: block; }
 .servicio-detalle small { display: block; color: #526255; }
-.servicio-acciones { display: flex; align-items: center; gap: .35rem; flex-shrink: 0; }
+.servicio-acciones { display: flex; align-items: center; gap: .35rem; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
 .servicio-acciones button.icono { padding: .3rem .45rem; font-size: .9rem; }
 .servicio-acciones button.peligro { background: #75271f; border-color: #75271f; }
+.badges-servicio { display: flex; flex-wrap: wrap; gap: .3rem; margin: .25rem 0 .2rem; }
+.badges-servicio .badge { margin-left: 0; }
 .badge { display: inline-block; font-size: .7rem; padding: .1rem .4rem; border-radius: .3rem; background: #e4efdf; color: #194832; margin-left: .3rem; }
 .badge.sin-imagen { background: #f9e3df; color: #75271f; }
 .badge.badge-aviso { background: #faebd4; color: #6e4410; }

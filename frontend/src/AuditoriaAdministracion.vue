@@ -260,6 +260,7 @@ onMounted(() => {
             <small class="evento-turno">
               Turno: <strong>{{ evento.turno.cliente }}</strong> · {{ evento.turno.servicio }} · {{ formatearRangoTurno(evento.turno.inicio, evento.turno.fin) }}
               <template v-if="evento.turno.profesionales"> · {{ evento.turno.profesionales }}</template>
+              <span v-if="evento.turno.promocion" class="badge sena">🏷️ {{ evento.turno.promocion }}</span>
               <span v-if="evento.turno.cancelado" class="badge cancelado">Cancelado</span>
             </small>
             <ul v-if="evento.cambios && evento.cambios.length > 1" class="lista-cambios">
@@ -303,7 +304,11 @@ onMounted(() => {
           <p v-if="!datos.servicios.length" class="vacio">Sin servicios cargados.</p>
           <ul v-else class="lista-datos">
             <li v-for="item in datos.servicios" :key="item.id">
-              <strong>{{ item.nombre }} <span class="badge" :class="item.visible ? 'creado' : 'neutro'">{{ item.visible ? 'Visible' : 'Oculto' }}</span></strong>
+              <strong>
+                {{ item.nombre }}
+                <span v-if="item.vigente === false" class="badge cancelado">No vigente</span>
+                <span class="badge" :class="item.visible ? 'creado' : 'neutro'">{{ item.visible ? 'Visible en web' : 'Oculto en web' }}</span>
+              </strong>
               <small>{{ resumenAuditoria(item.auditoria) || 'Sin registros' }}</small>
             </li>
           </ul>
@@ -317,7 +322,10 @@ onMounted(() => {
               <strong>
                 {{ item.nombre }}
                 <span v-if="item.eliminado" class="badge cancelado">Eliminada</span>
-                <span v-else class="badge" :class="item.visible ? 'creado' : 'neutro'">{{ item.visible ? 'Visible' : 'Oculta' }}</span>
+                <template v-else>
+                  <span v-if="item.vigente === false" class="badge cancelado">No vigente</span>
+                  <span class="badge" :class="item.visible ? 'creado' : 'neutro'">{{ item.visible ? 'Visible en web' : 'Oculta en web' }}</span>
+                </template>
               </strong>
               <small>{{ resumenAuditoria(item.auditoria, true) || 'Sin registros' }}</small>
             </li>
@@ -452,6 +460,9 @@ onMounted(() => {
         <div class="resumen-estado-turno">
           <span class="badge" :class="detalleTurno.turno.cancelado ? 'cancelado' : 'creado'">
             {{ detalleTurno.turno.cancelado ? 'Cancelado' : 'Activo' }}
+          </span>
+          <span v-if="detalleTurno.turno.promocion_nombre" class="badge badge-promocion">
+            🏷️ {{ detalleTurno.turno.promocion_nombre }}
           </span>
           <small>
             Seña: {{ detalleTurno.turno.sena_pagada ? 'pagada' : 'no pagada' }}

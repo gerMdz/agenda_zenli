@@ -44,7 +44,7 @@ foreach ($migracion->getSql() as $consulta) {
 }
 $ordenInicial = $conexion->fetchFirstColumn('SELECT nombre FROM promociones_portada ORDER BY orden, id');
 if ($ordenInicial !== ['Eliminada', 'Oculta', 'Antigua']) throw new RuntimeException('La migración debe preservar el orden previo.');
-$conexion->executeStatement('ALTER TABLE promociones_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ');
+$conexion->executeStatement('ALTER TABLE promociones_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ, ADD vigente BOOLEAN NOT NULL DEFAULT TRUE');
 App\Doctrine\InstanteType::registrar();
 $configuracion = ORMSetup::createAttributeMetadataConfiguration([__DIR__.'/../src/Entity'], true);
 $configuracion->enableNativeLazyObjects(true);
@@ -175,4 +175,30 @@ try {
 $verificar(array_column($promociones->listar(), 'nombre') === ['Segunda', 'Tercera', 'Cuarta'], 'Un movimiento bloqueado no debe dejar cambios parciales.');
 (new PromocionesPortada(new EntityManager($otraConexion, $configuracion)))->mover($ids[1], 1, 'otra');
 $verificar(array_column($promociones->listar(), 'nombre') === ['Tercera', 'Segunda', 'Cuarta'], 'Debe poder mover tras liberarse el bloqueo.');
-fwrite(STDOUT, "Promociones de portada verificadas.\n");
+
+// Vigencia de promociones y su implicancia sobre la visibilidad en web
+$idTercera = $ids[2];
+$promociones->guardar($idTercera, ['nombre' => 'Tercera', 'descripcion' => 'Descripción'], 'admin', $archivo);
+$verTercera = $promociones->listar()[0]['imagen_version'];
+$verificar($promociones->listar()[0]['vigente'] === true && $promociones->listar()[0]['visible'] === true, 'Tercera debe estar vigente y visible.');
+$verificar($promociones->imagen($idTercera, $verTercera, true) !== false, 'Imagen pública disponible mientras está visible y vigente.');
+$petVig = static function (string $contenido, $sesion) use ($idTercera) {
+    $request = Symfony\Component\HttpFoundation\Request::create('/api/admin/promociones/'.$idTercera.'/vigencia', 'PATCH', server: ['CONTENT_TYPE' => 'application/json'], content: $contenido);
+    $request->setSession($sesion);
+    return $request;
+};
+foreach (['{' => 422, '{}' => 422, '{"vigente":"false"}' => 422] as $contenido => $estado) {
+    $verificar($controller->vigencia($petVig($contenido, $sesion), $idTercera)->getStatusCode() === $estado, 'Debe rechazar JSON o vigencia inválida.');
+}
+$verificar($controller->vigencia($petVig('{"vigente":false}', $sesion), $idTercera)->getStatusCode() === 200, 'Debe marcar promoción como no vigente.');
+$terceraNoVig = $promociones->listar()[0];
+$verificar($terceraNoVig['vigente'] === false && $terceraNoVig['visible'] === false, 'Marcar no vigente debe ocultar automáticamente en la web.');
+$verificar($promociones->listar(true) === [], 'Una promoción no vigente no debe aparecer en el listado público.');
+$verificar($promociones->imagen($idTercera, $verTercera, true) === false, 'Una promoción no vigente no debe exponer su imagen en público.');
+$petVis = Symfony\Component\HttpFoundation\Request::create('/api/admin/promociones/'.$idTercera.'/visibilidad', 'PATCH', server: ['CONTENT_TYPE' => 'application/json'], content: '{"visible":true}');
+$petVis->setSession($sesion);
+$verificar($controller->visibilidad($petVis, $idTercera)->getStatusCode() === 422, 'No debe permitir publicar en la web una promoción no vigente.');
+$verificar($controller->vigencia($petVig('{"vigente":true}', $sesion), $idTercera)->getStatusCode() === 200, 'Debe permitir reactivar la vigencia.');
+$verificar($promociones->listar()[0]['vigente'] === true && $promociones->listar()[0]['visible'] === false, 'Al reactivar vigencia debe quedar oculta hasta mostrarla.');
+$verificar($controller->visibilidad($petVis, $idTercera)->getStatusCode() === 200 && count($promociones->listar(true)) === 1, 'Una vez vigente puede volver a mostrarse en la web.');
+fwrite(STDOUT, "Promociones de portada y vigencia verificadas.\n");

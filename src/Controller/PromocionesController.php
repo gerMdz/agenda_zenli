@@ -103,6 +103,22 @@ final readonly class PromocionesController
         return $this->respuesta(['promociones' => $this->promociones->listar()]);
     }
 
+    #[Route('/api/admin/promociones/{id}/vigencia', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['PATCH'])]
+    public function vigencia(Request $peticion, int $id): JsonResponse
+    {
+        $usuario = $this->sesion->actual();
+        try {
+            $datos = $peticion->toArray();
+            if (!isset($datos['vigente']) || !is_bool($datos['vigente'])) {
+                throw new InvalidArgumentException('Indicá si la promoción queda vigente o no vigente.');
+            }
+            $this->promociones->vigencia($id, $datos['vigente'], $usuario['id']);
+        } catch (JsonException|InvalidArgumentException $error) {
+            return $this->respuesta(['error' => $error instanceof JsonException ? 'Revisá los datos de la promoción.' : $error->getMessage()], 422);
+        }
+        return $this->respuesta(['promociones' => $this->promociones->listar()]);
+    }
+
     #[Route('/api/admin/promociones/{id}', requirements: ['id' => '[1-9][0-9]{0,9}'], methods: ['DELETE'])]
     public function eliminar(Request $peticion, int $id): JsonResponse
     {

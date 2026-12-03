@@ -479,6 +479,7 @@ const conteoFiltros = computed(() => {
     por_atender: citas.filter(t => !t.asistencia || t.asistencia === 'programado').length,
     atendidos: citas.filter(t => t.asistencia === 'atendido').length,
     sena_pendiente: citas.filter(t => !t.sena_pagada).length,
+    con_promocion: citas.filter(t => Boolean(t.promocion_nombre)).length,
   }
 })
 
@@ -493,6 +494,9 @@ const turnosDiaVisibles = computed(() => {
   }
   if (filtroJornada.value === 'sena_pendiente') {
     return todos.filter(t => !t.bloqueado && !t.esPreparacion && !t.sena_pagada)
+  }
+  if (filtroJornada.value === 'con_promocion') {
+    return todos.filter(t => !t.bloqueado && !t.esPreparacion && Boolean(t.promocion_nombre))
   }
   return todos
 })
@@ -653,6 +657,8 @@ function seleccionarFichaParaTurno(ficha) {
 }
 
 const servicio = ref('')
+const promocionModo = ref('')
+const promocionPersonalizada = ref('')
 const hora = ref('')
 const duracion = ref('')
 const senaPagada = ref(false)
@@ -694,12 +700,42 @@ const perfilUsuarioActual = computed(() => {
 })
 const serviciosParaTurno = computed(() => {
   const todos = datos.value?.servicios ?? []
-  if (usuario.value?.admin) return todos
-  const permitidos = perfilUsuarioActual.value?.servicios_ids ?? []
-  if (!permitidos.length) return todos
   const actualEditado = editando.value?.servicio_id ?? altaEnRevision.value?.turno?.servicio
-  return todos.filter(item => permitidos.includes(item.id) || (actualEditado && item.id === actualEditado))
+  const vigentes = todos.filter(item => item.vigente !== false || (actualEditado && item.id === actualEditado))
+  if (usuario.value?.admin) return vigentes
+  const permitidos = perfilUsuarioActual.value?.servicios_ids ?? []
+  if (!permitidos.length) return vigentes
+  return vigentes.filter(item => permitidos.includes(item.id) || (actualEditado && item.id === actualEditado))
 })
+const promocionesParaTurno = computed(() => {
+  const todas = datos.value?.promociones ?? []
+  const actualId = editando.value?.promocion_id != null
+    ? String(editando.value.promocion_id)
+    : (altaEnRevision.value?.turno?.promocion_id != null ? String(altaEnRevision.value.turno.promocion_id) : null)
+  const filtradas = todas.filter(item => item.vigente !== false || (actualId !== null && String(item.id) === actualId))
+  if (actualId !== null && !filtradas.some(item => String(item.id) === actualId) && editando.value?.promocion_nombre) {
+    return [
+      { id: actualId, nombre: editando.value.promocion_nombre, visible: false, vigente: false },
+      ...filtradas,
+    ]
+  }
+  return filtradas
+})
+function construirPromocionPayload() {
+  if (!promocionModo.value) {
+    return { promocion_id: null, promocion_nombre: null }
+  }
+  if (promocionModo.value === '__otra__') {
+    const detalle = promocionPersonalizada.value.trim()
+    if (!detalle) throw new Error('Ingresá el detalle de la promoción del momento.')
+    return { promocion_id: null, promocion_nombre: detalle }
+  }
+  const encontrada = promocionesParaTurno.value.find(item => String(item.id) === promocionModo.value)
+  return {
+    promocion_id: promocionModo.value,
+    promocion_nombre: encontrada?.nombre ?? null,
+  }
+}
 const profesionalesCompatibles = computed(() => {
   const todas = datos.value?.profesionales ?? []
   if (!servicio.value) return todas
@@ -712,7 +748,7 @@ const espaciosCompatibles = computed(() => {
   return todos.filter(item => permitidos.includes(item.id))
 })
 const serviciosCompatiblesDisponibilidad = computed(() => {
-  const todos = datos.value?.servicios ?? []
+  const todos = (datos.value?.servicios ?? []).filter(item => item.vigente !== false)
   const profId = usuario.value?.admin ? profesionalDisponibilidad.value : usuario.value?.profesional_id
   if (!profId) return todos
   const perfil = datos.value?.profesionales.find(persona => persona.id === profId)
@@ -1004,6 +1040,16 @@ function revisarAlta(alta) {
   varias.value = equipo.value.length > 1
   senaPagada.value = item.sena_pagada
   senaImporte.value = importeVisible(item.sena_importe_centavos)
+  if (item.promocion_id != null && String(item.promocion_id) !== '') {
+    promocionModo.value = String(item.promocion_id)
+    promocionPersonalizada.value = ''
+  } else if (item.promocion_nombre) {
+    promocionModo.value = '__otra__'
+    promocionPersonalizada.value = item.promocion_nombre
+  } else {
+    promocionModo.value = ''
+    promocionPersonalizada.value = ''
+  }
   abrirModal()
 }
 
@@ -1196,6 +1242,16 @@ function editarTurno(turno) {
   duracion.value = Number(turno.duracion)
   senaPagada.value = turno.sena_pagada
   senaImporte.value = importeVisible(turno.sena_importe_centavos)
+  if (turno.promocion_id != null && String(turno.promocion_id) !== '') {
+    promocionModo.value = String(turno.promocion_id)
+    promocionPersonalizada.value = ''
+  } else if (turno.promocion_nombre) {
+    promocionModo.value = '__otra__'
+    promocionPersonalizada.value = turno.promocion_nombre
+  } else {
+    promocionModo.value = ''
+    promocionPersonalizada.value = ''
+  }
   espacio.value = turno.espacio_id
   equipo.value = [...turno.equipo]
   varias.value = equipo.value.length > 1
@@ -1208,6 +1264,8 @@ function limpiarTurno() {
   cliente.value = ''
   clienteVinculado.value = null
   fichasCoincidentes.value = null
+  promocionModo.value = ''
+  promocionPersonalizada.value = ''
   hora.value = ''
   duracion.value = 60
   senaPagada.value = false
@@ -1223,6 +1281,13 @@ function limpiarTurno() {
 
 function guardarTurno() {
   if (modoDemo.value) {
+    let promoDemo
+    try {
+      promoDemo = construirPromocionPayload()
+    } catch (fallo) {
+      error.value = fallo.message
+      return
+    }
     const anterior = editando.value
     const id = anterior?.id || `demo-nuevo-${Date.now()}`
     const servObj = datos.value?.servicios.find(s => s.id === servicio.value)
@@ -1242,6 +1307,8 @@ function guardarTurno() {
       cliente_ultima_visita: 'Primera visita registrada',
       servicio: servObj?.nombre || 'Servicio',
       servicio_id: servicio.value,
+      promocion_id: promoDemo.promocion_id,
+      promocion_nombre: promoDemo.promocion_nombre,
       espacio: espObj?.nombre || 'Sala principal',
       espacio_id: espacio.value,
       equipo: [...equipo.value],
@@ -1300,6 +1367,7 @@ function guardarTurno() {
   }
   return ejecutar(async () => {
     const anterior = editando.value
+    const promoPayload = construirPromocionPayload()
     const turno = {
       cliente: cliente.value.trim(),
       ...(!sinConexion.value && (clienteVinculado.value || anterior?.cliente_id) ? { cliente_id: clienteVinculado.value } : {}),
@@ -1310,6 +1378,8 @@ function guardarTurno() {
       duracion: duracion.value,
       sena_pagada: senaPagada.value,
       sena_importe_centavos: importeEnCentavos(senaImporte.value),
+      promocion_id: promoPayload.promocion_id,
+      promocion_nombre: promoPayload.promocion_id ? null : promoPayload.promocion_nombre,
     }
     const revisada = altaEnRevision.value
     const dia = fechaTurno.value
@@ -1703,6 +1773,9 @@ onMounted(() => {
             <button v-if="conteoFiltros.sena_pendiente" type="button" class="chip-filtro chip-filtro--alerta" :class="{ activo: filtroJornada === 'sena_pendiente' }" @click="filtroJornada = 'sena_pendiente'">
               Seña pendiente <span class="conteo-chip">{{ conteoFiltros.sena_pendiente }}</span>
             </button>
+            <button v-if="conteoFiltros.con_promocion" type="button" class="chip-filtro chip-filtro--promo" :class="{ activo: filtroJornada === 'con_promocion' }" @click="filtroJornada = 'con_promocion'">
+              🏷️ Con promoción <span class="conteo-chip">{{ conteoFiltros.con_promocion }}</span>
+            </button>
           </div>
 
           <p v-if="!turnosDia.length">No hay turnos ni horarios no disponibles para este día.</p>
@@ -1719,6 +1792,7 @@ onMounted(() => {
                 <span v-else-if="turno.esPreparacion">{{ turno.tipoPreparacion === 'previa' ? 'Preparación previa del espacio' : 'Preparación posterior del espacio' }}</span>
                 <span v-else>
                   {{ turno.servicio }} · {{ turno.cliente }}
+                  <span v-if="turno.promocion_nombre" class="badge-promocion" :title="`Promoción aplicada: ${turno.promocion_nombre}`">🏷️ {{ turno.promocion_nombre }}</span>
                   <span v-if="turno.cliente_no_contactar" class="badge-no-contactar" title="El cliente solicitó no ser contactado">🚫 No contactar</span>
                   <small v-if="esPropio(turno)" class="mio">Mi turno</small>
                 </span>
@@ -1815,6 +1889,7 @@ onMounted(() => {
               <li v-for="turno in resultadosTurnos.turnos" :key="turno.id">
                 <div>
                   <strong>{{ turno.cliente }}</strong>
+                  <span v-if="turno.promocion_nombre" class="badge-promocion">🏷️ {{ turno.promocion_nombre }}</span>
                   <span v-if="turno.cliente_no_contactar" class="badge-no-contactar" title="El cliente solicitó no ser contactado">🚫 No contactar</span>
                   <p>{{ calendario.format(new Date(turno.inicio)) }} · {{ horarioVisible(turno) }} · {{ turno.servicio }}</p>
 
@@ -1861,7 +1936,10 @@ onMounted(() => {
           </div>
           <template v-if="turnoAsistencia">
             <div class="tarjeta-turno-asistencia">
-              <p><strong>{{ turnoAsistencia.cliente }}</strong> · {{ horarioVisible(turnoAsistencia) }} · {{ turnoAsistencia.servicio }}</p>
+              <p>
+                <strong>{{ turnoAsistencia.cliente }}</strong> · {{ horarioVisible(turnoAsistencia) }} · {{ turnoAsistencia.servicio }}
+                <span v-if="turnoAsistencia.promocion_nombre" class="badge-promocion">🏷️ {{ turnoAsistencia.promocion_nombre }}</span>
+              </p>
               <div v-if="turnoAsistencia.sena_importe_centavos != null || turnoAsistencia.sena_pagada" class="caja-asistencia-sena">
                 <span>💰 Seña: <strong>{{ turnoAsistencia.sena_pagada ? 'Abonada' : 'Pendiente' }}</strong><template v-if="turnoAsistencia.sena_importe_centavos"> ($ {{ importeVisible(turnoAsistencia.sena_importe_centavos) }})</template></span>
               </div>
@@ -2004,11 +2082,11 @@ onMounted(() => {
               <label>Servicio
                 <select v-model="servicio" required>
                   <option disabled value="">Elegí un servicio</option>
-                  <option v-for="item in serviciosParaTurno" :key="item.id" :value="item.id">{{ item.nombre }}{{ servicioCompleto(item) ? '' : ' · configuración incompleta' }}</option>
+                  <option v-for="item in serviciosParaTurno" :key="item.id" :value="item.id">{{ item.nombre }}{{ item.vigente === false ? ' · no vigente' : '' }}{{ servicioCompleto(item) ? '' : ' · configuración incompleta' }}</option>
                 </select>
               </label>
-              <p v-if="!usuario.admin && !serviciosParaTurno.length" class="aviso-ocupacion" role="alert">
-                No tenés servicios habilitados asignados en tu perfil.
+              <p v-if="!serviciosParaTurno.length" class="aviso-ocupacion" role="alert">
+                {{ usuario.admin ? 'No hay servicios vigentes disponibles. Marcá alguno como vigente en Administración.' : 'No tenés servicios vigentes habilitados asignados en tu perfil.' }}
               </p>
               <p v-if="servicio">
                 <template v-if="preparacionPrevia > 0 || preparacionPosterior > 0">
@@ -2045,6 +2123,18 @@ onMounted(() => {
               </div>
               <label v-if="!sinConexion && !altaEnRevision" class="opcion"><input v-model="senaPagada" type="checkbox"> Seña pagada</label>
               <label v-if="!sinConexion && !altaEnRevision">Importe de la seña (opcional) <input v-model.trim="senaImporte" type="text" inputmode="decimal" placeholder="0,00"></label>
+              <label>Promoción <small>(opcional)</small>
+                <select v-model="promocionModo" :disabled="ocupado">
+                  <option value="">Sin promoción</option>
+                  <option v-for="promo in promocionesParaTurno" :key="promo.id" :value="String(promo.id)">
+                    {{ promo.nombre }}{{ promo.vigente === false ? ' · no vigente' : (!promo.visible ? ' · solo agenda' : '') }}
+                  </option>
+                  <option value="__otra__">Otra / promoción del momento…</option>
+                </select>
+              </label>
+              <label v-if="promocionModo === '__otra__'">Detalle de la promoción del momento
+                <input v-model.trim="promocionPersonalizada" type="text" maxlength="100" placeholder="Ej: Descuento especial en gabinete" :disabled="ocupado" required>
+              </label>
               <div class="barra">
                 <label>Hora (24 horas) <EntradaHora v-model="hora" required /></label>
                 <label>Duración (min)
@@ -2223,6 +2313,7 @@ onMounted(() => {
                       <td class="col-servicio">
                         {{ item.servicio }}
                         <small class="minutos-duracion">({{ item.duracion }} min)</small>
+                        <div v-if="item.promocion_nombre" class="promo-hoja">🏷️ {{ item.promocion_nombre }}</div>
                       </td>
                       <td class="col-espacio">
                         {{ item.espacio }}
@@ -2988,5 +3079,35 @@ dialog form { margin-top: .7rem; }
   flex-wrap: wrap;
   gap: .75rem;
   align-items: flex-end;
+}
+.badge-promocion {
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  margin-left: .35rem;
+  padding: .1rem .45rem;
+  border-radius: 999px;
+  background: #faebd4;
+  border: 1px solid #d7b272;
+  color: #6e4410;
+  font-size: .74rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.promo-hoja {
+  margin-top: .2rem;
+  font-size: .74rem;
+  font-weight: 700;
+  color: #6e4410;
+}
+.chip-filtro--promo {
+  border-color: #d7b272;
+  color: #6e4410;
+  background: #fff8eb;
+}
+.chip-filtro--promo.activo {
+  background: #8f631e;
+  border-color: #8f631e;
+  color: #fffdfa;
 }
 </style>

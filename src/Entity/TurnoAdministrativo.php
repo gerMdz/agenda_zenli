@@ -57,4 +57,10 @@ class TurnoAdministrativo
 
     #[ORM\Column(name: 'sena_importe_centavos', type: 'bigint', nullable: true)]
     public int|string|null $senaImporteCentavos = null;
+
+    #[ORM\Column(name: 'promocion_id', type: 'integer', nullable: true)]
+    public ?int $promocionId = null;
+
+    #[ORM\Column(name: 'promocion_nombre', length: 100, nullable: true)]
+    public ?string $promocionNombre = null;
 }

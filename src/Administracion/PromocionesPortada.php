@@ -6,7 +6,9 @@ namespace App\Administracion;
 
 use App\Entity\PromocionPortada;
 use DateTimeImmutable;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
@@ -20,11 +22,11 @@ final readonly class PromocionesPortada
     {
         $columnas = 'p.id AS id, p.nombre AS nombre, p.descripcion AS descripcion, p.imagenVersion AS imagen_version, p.orden AS orden';
         if (!$publicas) {
-            $columnas .= ', p.visible AS visible, p.creadoPor AS creado_por, p.creadoEn AS creado_en, p.actualizadoPor AS actualizado_por, p.actualizadoEn AS actualizado_en';
+            $columnas .= ', p.visible AS visible, p.vigente AS vigente, p.creadoPor AS creado_por, p.creadoEn AS creado_en, p.actualizadoPor AS actualizado_por, p.actualizadoEn AS actualizado_en';
         }
         $dql = "SELECT $columnas FROM App\\Entity\\PromocionPortada p WHERE p.eliminado = false";
         if ($publicas) {
-            $dql .= ' AND p.visible = true';
+            $dql .= ' AND p.visible = true AND p.vigente = true';
         }
         $filas = $this->entidades->createQuery($dql.' ORDER BY p.orden, p.id')->getArrayResult();
         if (!$publicas) {
@@ -56,7 +58,7 @@ final readonly class PromocionesPortada
     {
         $dql = 'SELECT p.imagen AS imagen, p.imagenTipo AS imagen_tipo FROM App\Entity\PromocionPortada p WHERE p.id = :id AND p.imagenVersion = :version AND p.eliminado = false';
         if ($publica) {
-            $dql .= ' AND p.visible = true';
+            $dql .= ' AND p.visible = true AND p.vigente = true';
         }
         $fila = $this->entidades->createQuery($dql)->setParameter('id', $id)->setParameter('version', $version)->getOneOrNullResult();
         if ($fila === null) {
@@ -129,11 +131,40 @@ final readonly class PromocionesPortada
 
     public function visibilidad(int $id, bool $visible, string $autor): void
     {
-        $afectadas = $this->entidades->createQuery('UPDATE App\Entity\PromocionPortada p SET p.visible = :visible, p.actualizadoPor = :autor, p.actualizadoEn = :fecha WHERE p.id = :id AND p.eliminado = false')
-            ->setParameter('visible', $visible)->setParameter('autor', $autor)->setParameter('fecha', new DateTimeImmutable())->setParameter('id', $id)->execute();
-        if ($afectadas !== 1) {
-            throw new InvalidArgumentException('La promoción no existe.');
-        }
+        $this->entidades->getConnection()->transactional(function () use ($id, $visible, $autor): void {
+            $promocion = $this->entidades->createQuery('SELECT p FROM App\Entity\PromocionPortada p WHERE p.id = :id AND p.eliminado = false')
+                ->setParameter('id', $id)->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+            if (!$promocion instanceof PromocionPortada) {
+                throw new InvalidArgumentException('La promoción no existe.');
+            }
+            if ($visible && !$promocion->vigente) {
+                throw new InvalidArgumentException('Marcá la promoción como vigente antes de mostrarla en la portada.');
+            }
+            $promocion->visible = $visible;
+            $promocion->actualizadoPor = $autor;
+            $promocion->actualizadoEn = new DateTimeImmutable();
+            $this->entidades->flush();
+        });
+    }
+
+    public function vigencia(int $id, bool $vigente, string $autor): void
+    {
+        $this->entidades->getConnection()->transactional(function () use ($id, $vigente, $autor): void {
+            $promocion = $this->entidades->createQuery('SELECT p FROM App\Entity\PromocionPortada p WHERE p.id = :id AND p.eliminado = false')
+                ->setParameter('id', $id)->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                ->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+            if (!$promocion instanceof PromocionPortada) {
+                throw new InvalidArgumentException('La promoción no existe.');
+            }
+            $promocion->vigente = $vigente;
+            if (!$vigente) {
+                $promocion->visible = false;
+            }
+            $promocion->actualizadoPor = $autor;
+            $promocion->actualizadoEn = new DateTimeImmutable();
+            $this->entidades->flush();
+        });
     }
 
     public function mover(int $id, int $direccion, string $autor): array
@@ -166,7 +197,7 @@ final readonly class PromocionesPortada
 
     public function eliminar(int $id, string $autor): void
     {
-        $afectadas = $this->entidades->createQuery('UPDATE App\Entity\PromocionPortada p SET p.eliminado = true, p.visible = false, p.actualizadoPor = :autor, p.actualizadoEn = :fecha WHERE p.id = :id AND p.eliminado = false')
+        $afectadas = $this->entidades->createQuery('UPDATE App\Entity\PromocionPortada p SET p.eliminado = true, p.visible = false, p.vigente = false, p.actualizadoPor = :autor, p.actualizadoEn = :fecha WHERE p.id = :id AND p.eliminado = false')
             ->setParameter('autor', $autor)->setParameter('fecha', new DateTimeImmutable())->setParameter('id', $id)->execute();
         if ($afectadas !== 1) {
             throw new InvalidArgumentException('La promoción no existe.');

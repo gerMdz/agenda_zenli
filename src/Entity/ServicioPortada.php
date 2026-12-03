@@ -29,6 +29,9 @@ class ServicioPortada
     #[ORM\Column(type: 'boolean')]
     public bool $visible = true;
 
+    #[ORM\Column(type: 'boolean', options: ['default' => true])]
+    public bool $vigente = true;
+
     #[ORM\Column(name: 'imagen_version', length: 64, nullable: true)]
     public ?string $imagenVersion = null;
 
