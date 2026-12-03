@@ -63,10 +63,24 @@ const horarios = ref('')
 const instagram = ref('')
 const facebook = ref('')
 const soloImagen = ref(false)
-const visibilidad = ref({ servicios: true, promociones: true, ubicacion: true, horarios: true, consultas: true })
+const visibilidad = ref({
+  hero: true,
+  metodo: true,
+  servicios: true,
+  promociones: true,
+  equipo: true,
+  nosotras: true,
+  ubicacion: true,
+  horarios: true,
+  consultas: true,
+})
 const seccionesPortada = [
+  { id: 'hero', nombre: 'Portada principal' },
+  { id: 'metodo', nombre: 'Método Zenli' },
   { id: 'servicios', nombre: 'Servicios' },
   { id: 'promociones', nombre: 'Promociones' },
+  { id: 'equipo', nombre: 'Nuestro equipo' },
+  { id: 'nosotras', nombre: 'Nuestro espacio' },
   { id: 'ubicacion', nombre: 'Ubicación' },
   { id: 'horarios', nombre: 'Horarios' },
   { id: 'consultas', nombre: 'Consultas' },

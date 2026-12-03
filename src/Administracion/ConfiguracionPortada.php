@@ -13,7 +13,7 @@ final readonly class ConfiguracionPortada
     public const TELEFONO_INICIAL = '+5492616356192';
     public const DIRECCION_INICIAL = 'Espejo 167, Ciudad de Mendoza';
     public const HORARIOS_INICIALES = "Lun, mié y vie · 10:00 a 20:00\nMar, jue y sáb · 11:00 a 19:00";
-    public const SECCIONES = ['servicios', 'promociones', 'ubicacion', 'horarios', 'consultas'];
+    public const SECCIONES = ['hero', 'metodo', 'servicios', 'promociones', 'equipo', 'nosotras', 'ubicacion', 'horarios', 'consultas'];
     public const SECCIONES_CON_IMAGEN_PROPIA = ['metodo', 'nosotras', 'solo_imagen'];
     public const SECCIONES_CON_IMAGEN = ['hero', 'metodo', 'nosotras', 'solo_imagen'];
 

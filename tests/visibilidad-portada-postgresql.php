@@ -10,6 +10,7 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\ORMSetup;
 use DoctrineMigrations\Version20261120000300;
 use DoctrineMigrations\Version20261203000300;
+use DoctrineMigrations\Version20261203000400;
 use Psr\Log\NullLogger;
 
 require getenv('ZENLI_TEST_AUTOLOAD') ?: __DIR__.'/../vendor/autoload.php';
@@ -19,6 +20,7 @@ require __DIR__.'/../src/Entity/ConfiguracionPortada.php';
 require __DIR__.'/../src/Repository/ConfiguracionPortadaRepository.php';
 require __DIR__.'/../migrations/Version20261120000300.php';
 require __DIR__.'/../migrations/Version20261203000300.php';
+require __DIR__.'/../migrations/Version20261203000400.php';
 
 $socket = $argv[1] ?? '';
 if (!preg_match('~\A/tmp/zenli-agenda-pg\.[A-Za-z0-9]+\z~', $socket) || !is_file($socket.'/datos/PG_VERSION') || !file_exists($socket.'/.s.PGSQL.5432')) {
@@ -29,7 +31,7 @@ $conexion->executeStatement('CREATE TABLE usuarios (id BIGINT PRIMARY KEY)');
 $conexion->executeStatement('INSERT INTO usuarios (id) VALUES (1), (2)');
 $conexion->executeStatement("CREATE TABLE configuracion_portada (id SMALLINT PRIMARY KEY, telefono VARCHAR(16) NOT NULL, imagen BYTEA, imagen_tipo VARCHAR(20), imagen_version CHAR(64), instagram TEXT, facebook TEXT, direccion TEXT NOT NULL DEFAULT 'Dirección', horarios TEXT NOT NULL DEFAULT 'Horario', solo_imagen BOOLEAN NOT NULL DEFAULT FALSE, actualizado_por BIGINT NOT NULL, actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now())");
 $conexion->executeStatement("INSERT INTO configuracion_portada (id, telefono, actualizado_por) VALUES (1, '+5492616356192', 1)");
-foreach ([new Version20261120000300($conexion, new NullLogger()), new Version20261203000300($conexion, new NullLogger())] as $migracion) {
+foreach ([new Version20261120000300($conexion, new NullLogger()), new Version20261203000300($conexion, new NullLogger()), new Version20261203000400($conexion, new NullLogger())] as $migracion) {
     $migracion->up(new Schema());
     foreach ($migracion->getSql() as $consulta) {
         $conexion->executeStatement($consulta->getStatement(), $consulta->getParameters(), $consulta->getTypes());

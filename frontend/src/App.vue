@@ -52,7 +52,17 @@ const portadaCargada = ref(false)
 const redes = ref([])
 const servicios = ref([])
 const promociones = ref([])
-const visibilidad = ref({ servicios: true, promociones: true, ubicacion: true, horarios: true, consultas: true })
+const visibilidad = ref({
+  hero: true,
+  metodo: true,
+  servicios: true,
+  promociones: true,
+  equipo: true,
+  nosotras: true,
+  ubicacion: true,
+  horarios: true,
+  consultas: true,
+})
 const secciones = ref(structuredClone(SECCIONES_INICIALES))
 const servicioSeleccionado = ref(null)
 const promocionSeleccionada = ref(null)
@@ -204,8 +214,8 @@ onBeforeUnmount(() => {
           <a href="#inicio">Inicio</a>
           <a v-if="visibilidad.servicios" href="#masajes">Masajes</a>
           <a v-if="visibilidad.promociones && promociones.length" href="#promociones">Promociones</a>
-          <a href="#metodo">Método Zenli</a>
-          <a href="#nosotras">Nosotras</a>
+          <a v-if="visibilidad.metodo" href="#metodo">Método Zenli</a>
+          <a v-if="visibilidad.nosotras" href="#nosotras">Nosotras</a>
           <a v-if="visibilidad.ubicacion && direccion" href="#ubicacion">Ubicación</a>
         </nav>
         <a v-if="visibilidad.consultas" class="boton-dorado contacto-cabecera" :href="enlaceContacto" aria-label="Consultas por WhatsApp"><span class="etiqueta-contacto">Consultas por </span>WhatsApp</a>
@@ -213,7 +223,7 @@ onBeforeUnmount(() => {
     </header>
 
     <main>
-      <section class="hero" aria-labelledby="titulo">
+      <section v-if="visibilidad.hero" class="hero" aria-labelledby="titulo">
         <img :src="imagen" alt="" fetchpriority="high" @error="imagen = portadaOriginal">
         <div class="hero-texto">
           <p class="ceja">{{ secciones.hero.ceja }}</p>
@@ -223,7 +233,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="metodo" id="metodo" aria-label="Método Zenli">
+      <section v-if="visibilidad.metodo" class="metodo" id="metodo" aria-label="Método Zenli">
         <div class="ancho pilares">
           <div><span class="simbolo" aria-hidden="true">❋</span><div><h2>{{ secciones.metodo.pilar_1_titulo }}</h2><p>{{ secciones.metodo.pilar_1_texto }}</p></div></div>
           <div><span class="simbolo" aria-hidden="true">✿</span><div><h2>{{ secciones.metodo.pilar_2_titulo }}</h2><p>{{ secciones.metodo.pilar_2_texto }}</p></div></div>
@@ -335,8 +345,8 @@ onBeforeUnmount(() => {
         </div>
       </Teleport>
 
-      <ProfesionalesPortada :titulo="secciones.equipo.titulo" :subtitulo="secciones.equipo.subtitulo" />
-      <section id="nosotras" class="ancho" aria-labelledby="titulo-nosotras">
+      <ProfesionalesPortada v-if="visibilidad.equipo" :titulo="secciones.equipo.titulo" :subtitulo="secciones.equipo.subtitulo" />
+      <section v-if="visibilidad.nosotras" id="nosotras" class="ancho" aria-labelledby="titulo-nosotras">
         <div class="nosotras" :class="{ 'con-imagen': Boolean(secciones.nosotras.imagen) }">
           <img v-if="secciones.nosotras.imagen" :src="secciones.nosotras.imagen" :alt="secciones.nosotras.titulo" class="nosotras-foto" loading="lazy">
           <span v-else class="loto" aria-hidden="true"><i></i></span>

@@ -34,11 +34,23 @@ class ConfiguracionPortada
     #[ORM\Column(name: 'solo_imagen', type: 'boolean')]
     public bool $soloImagen;
 
+    #[ORM\Column(name: 'hero_visible', type: 'boolean')]
+    public bool $heroVisible;
+
+    #[ORM\Column(name: 'metodo_visible', type: 'boolean')]
+    public bool $metodoVisible;
+
     #[ORM\Column(name: 'servicios_visible', type: 'boolean')]
     public bool $serviciosVisible;
 
     #[ORM\Column(name: 'promociones_visible', type: 'boolean')]
     public bool $promocionesVisible;
+
+    #[ORM\Column(name: 'equipo_visible', type: 'boolean')]
+    public bool $equipoVisible;
+
+    #[ORM\Column(name: 'nosotras_visible', type: 'boolean')]
+    public bool $nosotrasVisible;
 
     #[ORM\Column(name: 'ubicacion_visible', type: 'boolean')]
     public bool $ubicacionVisible;
