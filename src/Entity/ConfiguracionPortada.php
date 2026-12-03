@@ -49,6 +49,10 @@ class ConfiguracionPortada
     #[ORM\Column(name: 'consultas_visible', type: 'boolean')]
     public bool $consultasVisible;
 
+    /** @var array<string, array<string, string>> */
+    #[ORM\Column(name: 'secciones_contenido', type: 'json')]
+    public array $seccionesContenido = [];
+
     #[ORM\Column(name: 'actualizado_por', type: 'bigint')]
     public string $actualizadoPor;
 

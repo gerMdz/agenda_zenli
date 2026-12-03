@@ -9,6 +9,7 @@ import PromocionesAdministracion from './PromocionesAdministracion.vue'
 import AdministrarProfesionalesPortada from './AdministrarProfesionalesPortada.vue'
 import AuditoriaAdministracion from './AuditoriaAdministracion.vue'
 import ClavesAccesoAgenda from './ClavesAccesoAgenda.vue'
+import SeccionesPortadaAdministracion from './SeccionesPortadaAdministracion.vue'
 import { secciones } from './navegacionAdministracion.js'
 import { formatearFechaHora, resumenAuditoria } from './formatoAuditoria.js'
 
@@ -1269,11 +1270,11 @@ onBeforeUnmount(() => {
               <button type="button" class="secundario" :disabled="ocupado" :aria-label="`${visibilidad[seccion.id] ? 'Ocultar' : 'Mostrar'} ${seccion.nombre}`" @click="cambiarVisibilidadSeccion(seccion.id)">{{ visibilidad[seccion.id] ? 'Ocultar' : 'Mostrar' }}</button>
             </li>
           </ul>
-          <button type="button" class="secundario editar-portada" :disabled="ocupado || !portadaGuardada" @click="editarPortada">Editar portada</button>
+          <button type="button" class="secundario editar-portada" :disabled="ocupado || !portadaGuardada" @click="editarPortada">Editar datos de contacto y portada</button>
           <dialog ref="dialogoPortada" class="modal-servicio" aria-labelledby="titulo-dialogo-portada"
             @close="cerrarPortada" @cancel="ocupado && $event.preventDefault()">
             <div class="modal-cabecera">
-              <h2 id="titulo-dialogo-portada">Editar portada</h2>
+              <h2 id="titulo-dialogo-portada">Editar datos de contacto y portada</h2>
               <button type="button" class="cerrar-modal" aria-label="Cerrar edición de portada" :disabled="ocupado" @click="dialogoPortada.close()">✕</button>
             </div>
             <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -1303,6 +1304,7 @@ onBeforeUnmount(() => {
               </div>
             </form>
           </dialog>
+          <SeccionesPortadaAdministracion :portada="portadaGuardada" :csrf="csrf" @actualizada="aplicarPortada" />
         </section>
 
         <section v-show="seccionActiva.id === 'cuentas'" class="panel" aria-labelledby="titulo-seccion-admin">

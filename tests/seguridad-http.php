@@ -140,7 +140,7 @@ foreach ($kernel->getContainer()->get('router')->getRouteCollection() as $ruta) 
         continue;
     }
     $idRuta = $plantilla === '/api/admin/claves-acceso/{id}' ? str_repeat('a', 64) : '999999';
-    $url = strtr($plantilla, ['{id}' => $idRuta, '{claveId}' => str_repeat('a', 64), '{version}' => str_repeat('a', 64), '{fecha}' => '2099-06-18']);
+    $url = strtr($plantilla, ['{id}' => $idRuta, '{claveId}' => str_repeat('a', 64), '{version}' => str_repeat('a', 64), '{fecha}' => '2099-06-18', '{seccion}' => 'hero']);
     foreach ($ruta->getMethods() as $metodo) {
         $clave_ruta = "$metodo $plantilla";
         $esAgenda = in_array($clave_ruta, $agenda, true);

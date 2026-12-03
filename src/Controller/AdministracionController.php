@@ -134,6 +134,37 @@ final readonly class AdministracionController
         return $this->respuesta($this->portada->consultarAdministracion());
     }
 
+    #[Route('/portada/secciones/{seccion}', requirements: ['seccion' => 'hero|metodo|servicios|promociones|equipo|nosotras|identidad|solo_imagen'], methods: ['POST'])]
+    public function guardarSeccionPortada(string $seccion, Request $peticion): JsonResponse
+    {
+        $usuario = $this->sesion->actual();
+        $archivo = $peticion->files->get('imagen');
+        if ($archivo !== null && !$archivo instanceof UploadedFile) {
+            return $this->error('Elegí un solo archivo.', 422);
+        }
+
+        $camposPermitidos = array_keys(ConfiguracionPortada::ESQUEMA_SECCIONES[$seccion] ?? []);
+        $entrada = [];
+        foreach ($camposPermitidos as $campo) {
+            $entrada[$campo] = $peticion->request->getString($campo);
+        }
+
+        try {
+            $this->portada->guardarSeccion(
+                $seccion,
+                $entrada,
+                $peticion->request->getString('restaurar_textos') === '1',
+                $archivo,
+                $peticion->request->getString('eliminar_imagen') === '1',
+                $usuario['id'],
+            );
+        } catch (InvalidArgumentException $error) {
+            return $this->error($error->getMessage(), 422);
+        }
+
+        return $this->respuesta($this->portada->consultarAdministracion());
+    }
+
     #[Route('/usuarios', methods: ['GET'])]
     public function listarUsuarios(Request $peticion): JsonResponse
     {

@@ -3,16 +3,57 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import portadaOriginal from './image/portada.webp'
 import ProfesionalesPortada from './ProfesionalesPortada.vue'
 
+const SECCIONES_INICIALES = {
+  hero: {
+    ceja: 'Método Zenli',
+    titulo: 'Bienestar, equilibrio\ny energía',
+    subtitulo: 'Masajes que combinan técnicas tradicionales y orientales para tu bienestar integral.',
+    boton: 'Conocé nuestros masajes',
+    imagen: null,
+  },
+  metodo: {
+    pilar_1_titulo: 'Cuerpo',
+    pilar_1_texto: 'Alivio y bienestar',
+    pilar_2_titulo: 'Mente',
+    pilar_2_texto: 'Pausa y claridad',
+    pilar_3_titulo: 'Energía',
+    pilar_3_texto: 'Equilibrio y vitalidad',
+    imagen: null,
+  },
+  servicios: { titulo: 'Nuestros masajes', subtitulo: '' },
+  promociones: { titulo: 'Promociones', subtitulo: '' },
+  equipo: { titulo: 'Nuestro equipo', subtitulo: '' },
+  nosotras: {
+    titulo: 'Nuestro espacio',
+    texto: 'Te damos la bienvenida a Zenli, nuestro centro de masajes en Mendoza.',
+    boton: 'Escribinos',
+    imagen: null,
+  },
+  identidad: {
+    subtitulo_marca: 'Centro de masajes',
+    titulo_ubicacion: 'Ubicación',
+    titulo_horarios: 'Horarios del centro',
+    titulo_consultas: 'Consultas',
+    pie: 'Zenli · Centro de masajes',
+  },
+  solo_imagen: {
+    alt: 'Zenli · Centro de masajes en Mendoza',
+    imagen: null,
+  },
+}
+
 const telefono = ref('+5492616356192')
 const direccion = ref('Espejo 167, Ciudad de Mendoza')
 const horarios = ref('Lun, mié y vie · 10:00 a 20:00\nMar, jue y sáb · 11:00 a 19:00')
 const imagen = ref(portadaOriginal)
 const soloImagen = ref(false)
+const imagenSoloImagen = ref('/og/zenli.jpg')
 const portadaCargada = ref(false)
 const redes = ref([])
 const servicios = ref([])
 const promociones = ref([])
 const visibilidad = ref({ servicios: true, promociones: true, ubicacion: true, horarios: true, consultas: true })
+const secciones = ref(structuredClone(SECCIONES_INICIALES))
 const servicioSeleccionado = ref(null)
 const promocionSeleccionada = ref(null)
 const modalAbierto = ref(false)
@@ -20,6 +61,17 @@ const enlaceContacto = computed(() => `https://wa.me/${telefono.value.slice(1)}`
 const telefonoVisible = computed(() =>
   telefono.value === '+5492616356192' ? '261 635 6192' : telefono.value,
 )
+
+function combinarSecciones(remotas) {
+  const resultado = structuredClone(SECCIONES_INICIALES)
+  if (!remotas || typeof remotas !== 'object') return resultado
+  for (const clave of Object.keys(resultado)) {
+    if (remotas[clave] && typeof remotas[clave] === 'object') {
+      resultado[clave] = { ...resultado[clave], ...remotas[clave] }
+    }
+  }
+  return resultado
+}
 
 function tituloServicio(servicio) {
   return servicio?.titulo_web || servicio?.nombre || ''
@@ -89,10 +141,12 @@ onMounted(async () => {
       const portada = await respPortada.json()
       soloImagen.value = portada.solo_imagen === true
       visibilidad.value = { ...visibilidad.value, ...portada.visibilidad }
+      secciones.value = combinarSecciones(portada.secciones)
       telefono.value = portada.telefono
       direccion.value = portada.direccion
       horarios.value = portada.horarios
       if (portada.imagen) imagen.value = portada.imagen
+      if (secciones.value.solo_imagen.imagen) imagenSoloImagen.value = secciones.value.solo_imagen.imagen
       redes.value = [
         { nombre: 'Instagram', enlace: portada.instagram },
         { nombre: 'Facebook', enlace: portada.facebook },
@@ -130,14 +184,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <img v-if="portadaCargada && soloImagen" class="solo-imagen" src="/og/zenli.jpg" alt="Zenli · Centro de masajes en Mendoza" fetchpriority="high">
+  <img
+    v-if="portadaCargada && soloImagen"
+    class="solo-imagen"
+    :src="imagenSoloImagen"
+    :alt="secciones.solo_imagen.alt"
+    fetchpriority="high"
+    @error="imagenSoloImagen = '/og/zenli.jpg'"
+  >
   <div v-else-if="portadaCargada" class="sitio" id="inicio">
     <header class="cabecera">
       <div class="ancho cabecera-interior">
         <a class="marca" href="#inicio" aria-label="Zenli, inicio">
           <span class="loto" aria-hidden="true"><i></i></span>
           <span class="nombre-marca">Zenli</span>
-          <span class="actividad">Centro de masajes</span>
+          <span class="actividad">{{ secciones.identidad.subtitulo_marca }}</span>
         </a>
         <nav aria-label="Navegación principal">
           <a href="#inicio">Inicio</a>
@@ -155,25 +216,29 @@ onBeforeUnmount(() => {
       <section class="hero" aria-labelledby="titulo">
         <img :src="imagen" alt="" fetchpriority="high" @error="imagen = portadaOriginal">
         <div class="hero-texto">
-          <p class="ceja">Método Zenli</p>
-          <h1 id="titulo">Bienestar, equilibrio<br> y energía</h1>
-          <p>Masajes que combinan técnicas tradicionales y orientales para tu bienestar integral.</p>
-          <a v-if="visibilidad.servicios" class="boton-dorado" href="#masajes">Conocé nuestros masajes <span aria-hidden="true">↓</span></a>
+          <p class="ceja">{{ secciones.hero.ceja }}</p>
+          <h1 id="titulo">{{ secciones.hero.titulo }}</h1>
+          <p class="hero-bajada">{{ secciones.hero.subtitulo }}</p>
+          <a v-if="visibilidad.servicios" class="boton-dorado" href="#masajes">{{ secciones.hero.boton }} <span aria-hidden="true">↓</span></a>
         </div>
       </section>
 
       <section class="metodo" id="metodo" aria-label="Método Zenli">
         <div class="ancho pilares">
-          <div><span class="simbolo" aria-hidden="true">❋</span><div><h2>Cuerpo</h2><p>Alivio y bienestar</p></div></div>
-          <div><span class="simbolo" aria-hidden="true">✿</span><div><h2>Mente</h2><p>Pausa y claridad</p></div></div>
-          <div><span class="simbolo" aria-hidden="true">✧</span><div><h2>Energía</h2><p>Equilibrio y vitalidad</p></div></div>
+          <div><span class="simbolo" aria-hidden="true">❋</span><div><h2>{{ secciones.metodo.pilar_1_titulo }}</h2><p>{{ secciones.metodo.pilar_1_texto }}</p></div></div>
+          <div><span class="simbolo" aria-hidden="true">✿</span><div><h2>{{ secciones.metodo.pilar_2_titulo }}</h2><p>{{ secciones.metodo.pilar_2_texto }}</p></div></div>
+          <div><span class="simbolo" aria-hidden="true">✧</span><div><h2>{{ secciones.metodo.pilar_3_titulo }}</h2><p>{{ secciones.metodo.pilar_3_texto }}</p></div></div>
+        </div>
+        <div v-if="secciones.metodo.imagen" class="ancho metodo-foto">
+          <img :src="secciones.metodo.imagen" alt="Método Zenli" loading="lazy">
         </div>
       </section>
 
       <section v-if="visibilidad.servicios" id="masajes" class="ancho masajes" aria-labelledby="titulo-masajes">
         <div class="titulo-seccion">
           <span class="loto" aria-hidden="true"><i></i></span>
-          <h2 id="titulo-masajes">Nuestros masajes</h2>
+          <h2 id="titulo-masajes">{{ secciones.servicios.titulo }}</h2>
+          <p v-if="secciones.servicios.subtitulo" class="bajada-seccion">{{ secciones.servicios.subtitulo }}</p>
         </div>
         <div class="tratamientos">
           <article v-for="servicio in servicios" :key="servicio.id">
@@ -196,7 +261,11 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-if="visibilidad.promociones && promociones.length" id="promociones" class="ancho masajes" aria-labelledby="titulo-promociones">
-        <div class="titulo-seccion"><span class="loto" aria-hidden="true"><i></i></span><h2 id="titulo-promociones">Promociones</h2></div>
+        <div class="titulo-seccion">
+          <span class="loto" aria-hidden="true"><i></i></span>
+          <h2 id="titulo-promociones">{{ secciones.promociones.titulo }}</h2>
+          <p v-if="secciones.promociones.subtitulo" class="bajada-seccion">{{ secciones.promociones.subtitulo }}</p>
+        </div>
         <div class="tratamientos">
           <article v-for="promocion in promociones" :key="promocion.id">
             <div v-if="promocion.imagen_version" class="foto-servicio"><img :src="`/api/promociones/${promocion.id}/imagen/${promocion.imagen_version}`" :alt="tituloPromocion(promocion)" loading="lazy"></div>
@@ -266,29 +335,30 @@ onBeforeUnmount(() => {
         </div>
       </Teleport>
 
-      <ProfesionalesPortada />
+      <ProfesionalesPortada :titulo="secciones.equipo.titulo" :subtitulo="secciones.equipo.subtitulo" />
       <section id="nosotras" class="ancho" aria-labelledby="titulo-nosotras">
-        <div class="nosotras">
-          <span class="loto" aria-hidden="true"><i></i></span>
-          <div>
-            <h2 id="titulo-nosotras">Nuestro espacio</h2>
-            <p>Te damos la bienvenida a Zenli, nuestro centro de masajes en Mendoza.</p>
+        <div class="nosotras" :class="{ 'con-imagen': Boolean(secciones.nosotras.imagen) }">
+          <img v-if="secciones.nosotras.imagen" :src="secciones.nosotras.imagen" :alt="secciones.nosotras.titulo" class="nosotras-foto" loading="lazy">
+          <span v-else class="loto" aria-hidden="true"><i></i></span>
+          <div class="nosotras-cuerpo">
+            <h2 id="titulo-nosotras">{{ secciones.nosotras.titulo }}</h2>
+            <p class="nosotras-texto">{{ secciones.nosotras.texto }}</p>
           </div>
-          <a v-if="visibilidad.consultas" class="boton-dorado" :href="enlaceContacto">Escribinos <span aria-hidden="true">↗</span></a>
+          <a v-if="visibilidad.consultas" class="boton-dorado" :href="enlaceContacto">{{ secciones.nosotras.boton }} <span aria-hidden="true">↗</span></a>
         </div>
       </section>
 
       <section v-if="(visibilidad.ubicacion && direccion) || (visibilidad.horarios && horarios) || visibilidad.consultas" class="ancho datos" aria-label="Ubicación, horarios y consultas">
         <div v-if="visibilidad.ubicacion && direccion" id="ubicacion">
-          <h2>Ubicación</h2>
+          <h2>{{ secciones.identidad.titulo_ubicacion }}</h2>
           <address><a :href="`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(direccion)}`" target="_blank" rel="noopener noreferrer">{{ direccion }} ↗</a></address>
         </div>
         <div v-if="visibilidad.horarios && horarios">
-          <h2>Horarios del centro</h2>
+          <h2>{{ secciones.identidad.titulo_horarios }}</h2>
           <p class="horarios">{{ horarios }}</p>
         </div>
         <div v-if="visibilidad.consultas">
-          <h2>Consultas</h2>
+          <h2>{{ secciones.identidad.titulo_consultas }}</h2>
           <a class="telefono" :href="enlaceContacto" target="_blank" rel="noopener noreferrer">{{ telefonoVisible }} ↗</a>
           <ul v-if="redes.length" class="redes" aria-label="Redes sociales">
             <li v-for="red in redes" :key="red.nombre"><a :href="red.enlace" target="_blank" rel="noopener noreferrer">{{ red.nombre }} ↗</a></li>
@@ -297,7 +367,7 @@ onBeforeUnmount(() => {
       </section>
     </main>
 
-    <footer class="pie"><div class="ancho">Zenli · Centro de masajes</div></footer>
+    <footer class="pie"><div class="ancho">{{ secciones.identidad.pie }}</div></footer>
   </div>
 </template>
 
@@ -347,8 +417,8 @@ nav a:hover { text-decoration: underline; color: var(--oro); }
 .hero-texto { padding: 3rem 1.25rem; max-width: 51rem; }
 .ceja { display: flex; align-items: center; justify-content: center; gap: .85rem; color: #f3d18c; letter-spacing: .22em; text-transform: uppercase; font-size: .76rem; font-weight: 650; }
 .ceja::before, .ceja::after { content: ''; width: clamp(1.5rem, 5vw, 4rem); height: 1px; background: var(--oro); }
-.hero h1 { margin: .6rem 0 1rem; font: italic 500 clamp(2.9rem, 6vw, 5.4rem)/1.03 Georgia, serif; text-shadow: 0 2px 20px #0009; }
-.hero-texto > p:nth-of-type(2) { max-width: 25rem; margin: 0 auto 1.5rem; font-size: clamp(1rem, 2vw, 1.2rem); }
+.hero h1 { margin: .6rem 0 1rem; font: italic 500 clamp(2.9rem, 6vw, 5.4rem)/1.03 Georgia, serif; text-shadow: 0 2px 20px #0009; white-space: pre-line; }
+.hero-bajada { max-width: 28rem; margin: 0 auto 1.5rem; font-size: clamp(1rem, 2vw, 1.2rem); white-space: pre-line; }
 .metodo { border-block: 1px solid var(--borde); background: #f8efdc; }
 .pilares { display: grid; grid-template-columns: repeat(3, 1fr); padding-block: 1.3rem; }
 .pilares > div { display: flex; justify-content: center; align-items: center; gap: .85rem; padding-inline: .7rem; }
@@ -357,10 +427,13 @@ nav a:hover { text-decoration: underline; color: var(--oro); }
 .pilares h2, .pilares p { margin: 0; }
 .pilares h2 { font: bold 1.28rem Georgia, serif; }
 .pilares p { font-size: .89rem; }
+.metodo-foto { padding-bottom: 1.6rem; }
+.metodo-foto img { display: block; width: 100%; max-height: 22rem; object-fit: cover; border-radius: .95rem; border: 1px solid var(--borde); }
 .masajes { padding-block: 3rem; }
 .titulo-seccion { display: grid; justify-items: center; color: var(--oro-oscuro); margin-bottom: 1.55rem; }
 .titulo-seccion h2 { display: flex; align-items: center; gap: clamp(.65rem, 2vw, 1.3rem); margin: .25rem 0 0; color: var(--verde-oscuro); text-align: center; font: 600 clamp(1.9rem, 4vw, 3rem)/1.1 Georgia, serif; }
 .titulo-seccion h2::before, .titulo-seccion h2::after { content: ''; width: clamp(1rem, 7vw, 5rem); height: 1px; background: #b9934f; }
+.bajada-seccion { max-width: 42rem; margin: .7rem auto 0; text-align: center; color: #344238; font-size: .98rem; line-height: 1.55; white-space: pre-line; }
 .tratamientos { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; }
 .tratamientos article { box-sizing: border-box; width: calc((100% - 3rem) / 4); overflow: hidden; border: 1px solid var(--borde); border-radius: 1rem; background: #fffaf0; text-align: center; box-shadow: 0 4px 12px #38281209; display: flex; flex-direction: column; }
 .foto-servicio { position: relative; overflow: hidden; aspect-ratio: 1.6; background: #163426; }
@@ -395,9 +468,13 @@ nav a:hover { text-decoration: underline; color: var(--oro); }
 .modal-lista li::marker { color: #79571c; }
 .modal-accion { text-align: center; margin-top: 1.5rem; }
 .nosotras { display: flex; align-items: center; gap: 1.2rem; padding: 1.45rem clamp(1rem, 4vw, 2.8rem); border-radius: 1rem; background: var(--verde); color: #fff6e5; }
+.nosotras.con-imagen { gap: 1.5rem; padding: 1.5rem; }
+.nosotras-foto { width: min(16rem, 35%); aspect-ratio: 4 / 3; object-fit: cover; border-radius: .75rem; border: 1px solid #e9bf6845; flex-shrink: 0; }
+.nosotras-cuerpo { flex: 1; min-width: 0; }
 .nosotras > .loto { flex: 0 0 2.2rem; color: var(--oro); }
-.nosotras h2 { font: 600 1.6rem Georgia, serif; margin: 0 0 .2rem; color: #f6d995; }
+.nosotras h2 { font: 600 1.6rem Georgia, serif; margin: 0 0 .25rem; color: #f6d995; }
 .nosotras p { margin: 0; }
+.nosotras-texto { white-space: pre-line; }
 .nosotras a { margin-left: auto; flex-shrink: 0; }
 .datos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; padding-block: 2.4rem; }
 .datos h2 { margin: 0 0 .25rem; font: 700 1.18rem Georgia, serif; }
@@ -429,6 +506,8 @@ a:focus-visible { outline: 2px solid #a87a2a; outline-offset: 4px; }
   .pilares p { font-size: .78rem; }
   .simbolo { width: 2.4rem; height: 2.4rem; flex-basis: auto; }
   .nosotras { align-items: flex-start; flex-wrap: wrap; }
+  .nosotras.con-imagen { flex-direction: column; }
+  .nosotras-foto { width: 100%; max-height: 15rem; }
   .nosotras > .loto { display: none; }
   .nosotras a { margin-left: 0; }
   .datos { grid-template-columns: 1fr; }

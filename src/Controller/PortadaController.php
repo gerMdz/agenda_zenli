@@ -40,6 +40,21 @@ final readonly class PortadaController
         ]);
     }
 
+    #[Route('/api/portada/secciones/{seccion}/imagen/{version}', requirements: ['seccion' => 'metodo|nosotras|solo_imagen', 'version' => '[a-f0-9]{64}'], methods: ['GET'])]
+    public function imagenSeccion(string $seccion, string $version): Response
+    {
+        $imagen = $this->portada->imagenSeccion($seccion, $version);
+        if ($imagen === false) {
+            throw new NotFoundHttpException();
+        }
+
+        return new Response(base64_decode($imagen['contenido'], true), headers: [
+            'Content-Type' => $imagen['imagen_tipo'],
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'public, max-age=86400, immutable',
+        ]);
+    }
+
     #[Route('/api/servicios', methods: ['GET'])]
     public function servicios(): JsonResponse
     {
