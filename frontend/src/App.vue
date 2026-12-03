@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import portadaOriginal from './image/portada.webp'
 import ProfesionalesPortada from './ProfesionalesPortada.vue'
 
@@ -14,14 +14,58 @@ const servicios = ref([])
 const promociones = ref([])
 const visibilidad = ref({ servicios: true, promociones: true, ubicacion: true, horarios: true, consultas: true })
 const servicioSeleccionado = ref(null)
+const promocionSeleccionada = ref(null)
 const modalAbierto = ref(false)
 const enlaceContacto = computed(() => `https://wa.me/${telefono.value.slice(1)}`)
 const telefonoVisible = computed(() =>
   telefono.value === '+5492616356192' ? '261 635 6192' : telefono.value,
 )
 
+function tituloServicio(servicio) {
+  return servicio?.titulo_web || servicio?.nombre || ''
+}
+
+function tituloPromocion(promocion) {
+  return promocion?.titulo_web || promocion?.nombre || ''
+}
+
+function tieneDetalleServicio(servicio) {
+  return Boolean(
+    servicio?.detalle
+    || servicio?.beneficios
+    || servicio?.indicaciones
+    || servicio?.duracion_web
+    || servicio?.precio_web,
+  )
+}
+
+function tieneDetallePromocion(promocion) {
+  return Boolean(promocion?.detalle || promocion?.condiciones)
+}
+
+function lineasLista(texto) {
+  if (!texto) return []
+  return texto
+    .split(/\r?\n/)
+    .map(linea => linea.trim().replace(/^[-•*·]\s*/, ''))
+    .filter(Boolean)
+}
+
+function enlaceConsultaTema(prefijo, nombre) {
+  const mensaje = `${prefijo} ${nombre}.`
+  return `${enlaceContacto.value}?text=${encodeURIComponent(mensaje)}`
+}
+
 function abrirDetalle(servicio) {
+  promocionSeleccionada.value = null
   servicioSeleccionado.value = servicio
+  modalAbierto.value = true
+  document.body.style.overflow = 'hidden'
+}
+
+function abrirDetallePromocion(promocion) {
+  servicioSeleccionado.value = null
+  promocionSeleccionada.value = promocion
   modalAbierto.value = true
   document.body.style.overflow = 'hidden'
 }
@@ -29,10 +73,16 @@ function abrirDetalle(servicio) {
 function cerrarModal() {
   modalAbierto.value = false
   servicioSeleccionado.value = null
+  promocionSeleccionada.value = null
   document.body.style.overflow = ''
 }
 
+function alPulsarTecla(evento) {
+  if (evento.key === 'Escape' && modalAbierto.value) cerrarModal()
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', alPulsarTecla)
   try {
     const respPortada = await fetch('/api/portada')
     if (respPortada.ok) {
@@ -72,6 +122,11 @@ onMounted(async () => {
     // La portada sigue disponible si no se pueden cargar las promociones.
   }
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', alPulsarTecla)
+  document.body.style.overflow = ''
+})
 </script>
 
 <template>
@@ -87,6 +142,7 @@ onMounted(async () => {
         <nav aria-label="Navegación principal">
           <a href="#inicio">Inicio</a>
           <a v-if="visibilidad.servicios" href="#masajes">Masajes</a>
+          <a v-if="visibilidad.promociones && promociones.length" href="#promociones">Promociones</a>
           <a href="#metodo">Método Zenli</a>
           <a href="#nosotras">Nosotras</a>
           <a v-if="visibilidad.ubicacion && direccion" href="#ubicacion">Ubicación</a>
@@ -122,39 +178,89 @@ onMounted(async () => {
         <div class="tratamientos">
           <article v-for="servicio in servicios" :key="servicio.id">
             <div class="foto-servicio">
-              <img v-if="servicio.imagen_version" :src="`/api/servicios/${servicio.id}/imagen/${servicio.imagen_version}`" :alt="servicio.nombre" loading="lazy">
+              <img v-if="servicio.imagen_version" :src="`/api/servicios/${servicio.id}/imagen/${servicio.imagen_version}`" :alt="tituloServicio(servicio)" loading="lazy">
               <img v-else :src="imagen" alt="" loading="lazy" @error="imagen = portadaOriginal">
             </div>
             <div class="tratamiento-texto">
-              <h3>{{ servicio.nombre }}</h3>
+              <h3>{{ tituloServicio(servicio) }}</h3>
+              <p v-if="servicio.subtitulo_web" class="subtitulo-tarjeta">{{ servicio.subtitulo_web }}</p>
+              <div v-if="servicio.duracion_web || servicio.precio_web" class="meta-tarjeta">
+                <span v-if="servicio.duracion_web" class="chip-web">{{ servicio.duracion_web }}</span>
+                <span v-if="servicio.precio_web" class="chip-web chip-web--valor">{{ servicio.precio_web }}</span>
+              </div>
               <p>{{ servicio.descripcion_corta }}</p>
-              <button v-if="servicio.detalle" type="button" class="btn-detalle" @click="abrirDetalle(servicio)">Ver detalle</button>
+              <button v-if="tieneDetalleServicio(servicio)" type="button" class="btn-detalle" @click="abrirDetalle(servicio)">Ver detalle</button>
             </div>
           </article>
         </div>
       </section>
 
-      <section v-if="visibilidad.promociones && promociones.length" class="ancho masajes" aria-labelledby="titulo-promociones">
+      <section v-if="visibilidad.promociones && promociones.length" id="promociones" class="ancho masajes" aria-labelledby="titulo-promociones">
         <div class="titulo-seccion"><span class="loto" aria-hidden="true"><i></i></span><h2 id="titulo-promociones">Promociones</h2></div>
         <div class="tratamientos">
           <article v-for="promocion in promociones" :key="promocion.id">
-            <div v-if="promocion.imagen_version" class="foto-servicio"><img :src="`/api/promociones/${promocion.id}/imagen/${promocion.imagen_version}`" :alt="promocion.nombre" loading="lazy"></div>
-            <div class="tratamiento-texto"><h3>{{ promocion.nombre }}</h3><p class="descripcion-promocion">{{ promocion.descripcion }}</p></div>
+            <div v-if="promocion.imagen_version" class="foto-servicio"><img :src="`/api/promociones/${promocion.id}/imagen/${promocion.imagen_version}`" :alt="tituloPromocion(promocion)" loading="lazy"></div>
+            <div class="tratamiento-texto">
+              <span v-if="promocion.etiqueta_web" class="etiqueta-promocion">{{ promocion.etiqueta_web }}</span>
+              <h3>{{ tituloPromocion(promocion) }}</h3>
+              <p v-if="promocion.vigencia_texto" class="subtitulo-tarjeta">{{ promocion.vigencia_texto }}</p>
+              <p class="descripcion-promocion">{{ promocion.descripcion }}</p>
+              <button v-if="tieneDetallePromocion(promocion)" type="button" class="btn-detalle" @click="abrirDetallePromocion(promocion)">Ver detalle</button>
+            </div>
           </article>
         </div>
       </section>
 
-      <!-- Modal de detalle -->
+      <!-- Modal de detalle de servicio o promoción -->
       <Teleport to="body">
         <div v-if="modalAbierto && servicioSeleccionado" class="modal-overlay" @click.self="cerrarModal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
           <div class="modal-contenido">
             <button type="button" class="modal-cerrar" aria-label="Cerrar" @click="cerrarModal">✕</button>
-            <img v-if="servicioSeleccionado.imagen_version" :src="`/api/servicios/${servicioSeleccionado.id}/imagen/${servicioSeleccionado.imagen_version}`" :alt="servicioSeleccionado.nombre" class="modal-imagen">
-            <h2 id="modal-titulo" class="modal-titulo">{{ servicioSeleccionado.nombre }}</h2>
+            <img v-if="servicioSeleccionado.imagen_version" :src="`/api/servicios/${servicioSeleccionado.id}/imagen/${servicioSeleccionado.imagen_version}`" :alt="tituloServicio(servicioSeleccionado)" class="modal-imagen">
+            <p v-if="servicioSeleccionado.subtitulo_web" class="modal-subtitulo">{{ servicioSeleccionado.subtitulo_web }}</p>
+            <h2 id="modal-titulo" class="modal-titulo">{{ tituloServicio(servicioSeleccionado) }}</h2>
+            <div v-if="servicioSeleccionado.duracion_web || servicioSeleccionado.precio_web" class="modal-meta">
+              <span v-if="servicioSeleccionado.duracion_web" class="chip-web">{{ servicioSeleccionado.duracion_web }}</span>
+              <span v-if="servicioSeleccionado.precio_web" class="chip-web chip-web--valor">{{ servicioSeleccionado.precio_web }}</span>
+            </div>
             <p class="modal-desc">{{ servicioSeleccionado.descripcion_corta }}</p>
-            <div v-if="servicioSeleccionado.detalle" class="modal-detalle">{{ servicioSeleccionado.detalle }}</div>
+            <section v-if="servicioSeleccionado.detalle" class="modal-bloque">
+              <h3>De qué se trata</h3>
+              <div class="modal-detalle">{{ servicioSeleccionado.detalle }}</div>
+            </section>
+            <section v-if="lineasLista(servicioSeleccionado.beneficios).length" class="modal-bloque">
+              <h3>Beneficios y qué incluye</h3>
+              <ul class="modal-lista">
+                <li v-for="(item, idx) in lineasLista(servicioSeleccionado.beneficios)" :key="idx">{{ item }}</li>
+              </ul>
+            </section>
+            <section v-if="servicioSeleccionado.indicaciones" class="modal-bloque">
+              <h3>Aclaraciones y recomendaciones</h3>
+              <div class="modal-detalle">{{ servicioSeleccionado.indicaciones }}</div>
+            </section>
             <div v-if="visibilidad.consultas" class="modal-accion">
-              <a class="boton-dorado" :href="enlaceContacto">Reservar turno <span aria-hidden="true">↗</span></a>
+              <a class="boton-dorado" :href="enlaceConsultaTema('Hola, quiero consultar por el servicio', tituloServicio(servicioSeleccionado))" target="_blank" rel="noopener noreferrer">Consultar por WhatsApp <span aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="modalAbierto && promocionSeleccionada" class="modal-overlay" @click.self="cerrarModal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo-promocion">
+          <div class="modal-contenido">
+            <button type="button" class="modal-cerrar" aria-label="Cerrar" @click="cerrarModal">✕</button>
+            <img v-if="promocionSeleccionada.imagen_version" :src="`/api/promociones/${promocionSeleccionada.id}/imagen/${promocionSeleccionada.imagen_version}`" :alt="tituloPromocion(promocionSeleccionada)" class="modal-imagen">
+            <span v-if="promocionSeleccionada.etiqueta_web" class="etiqueta-promocion etiqueta-promocion--modal">{{ promocionSeleccionada.etiqueta_web }}</span>
+            <h2 id="modal-titulo-promocion" class="modal-titulo">{{ tituloPromocion(promocionSeleccionada) }}</h2>
+            <p v-if="promocionSeleccionada.vigencia_texto" class="modal-subtitulo">{{ promocionSeleccionada.vigencia_texto }}</p>
+            <p class="modal-desc">{{ promocionSeleccionada.descripcion }}</p>
+            <section v-if="promocionSeleccionada.detalle" class="modal-bloque">
+              <h3>Detalle de la promoción</h3>
+              <div class="modal-detalle">{{ promocionSeleccionada.detalle }}</div>
+            </section>
+            <section v-if="promocionSeleccionada.condiciones" class="modal-bloque">
+              <h3>Condiciones y aclaraciones</h3>
+              <div class="modal-detalle">{{ promocionSeleccionada.condiciones }}</div>
+            </section>
+            <div v-if="visibilidad.consultas" class="modal-accion">
+              <a class="boton-dorado" :href="enlaceConsultaTema('Hola, quiero consultar por la promoción', tituloPromocion(promocionSeleccionada))" target="_blank" rel="noopener noreferrer">Consultar esta promoción <span aria-hidden="true">↗</span></a>
             </div>
           </div>
         </div>
@@ -259,23 +365,35 @@ nav a:hover { text-decoration: underline; color: var(--oro); }
 .tratamientos article { box-sizing: border-box; width: calc((100% - 3rem) / 4); overflow: hidden; border: 1px solid var(--borde); border-radius: 1rem; background: #fffaf0; text-align: center; box-shadow: 0 4px 12px #38281209; display: flex; flex-direction: column; }
 .foto-servicio { position: relative; overflow: hidden; aspect-ratio: 1.6; background: #163426; }
 .foto-servicio img { width: 100%; height: 100%; object-fit: cover; }
-.tratamiento-texto { padding: 1rem .75rem 1.15rem; display: flex; flex-direction: column; gap: .5rem; flex: 1; }
+.tratamiento-texto { padding: 1rem .75rem 1.15rem; display: flex; flex-direction: column; gap: .45rem; flex: 1; }
 .tratamiento-texto h3 { margin: 0; font: bold 1.18rem Georgia, serif; }
 .tratamiento-texto p { margin: 0; font-size: .9rem; color: #344238; }
+.tratamiento-texto .subtitulo-tarjeta { font-size: .8rem; font-weight: 600; color: var(--oro-oscuro, #79571c); letter-spacing: .02em; }
 .tratamiento-texto .descripcion-promocion { white-space: pre-wrap; overflow-wrap: anywhere; }
+.meta-tarjeta { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; }
+.chip-web { display: inline-flex; align-items: center; padding: .16rem .55rem; border-radius: 999px; border: 1px solid #dfd0ac; background: #f8efdc; color: #244335; font-size: .76rem; font-weight: 600; }
+.chip-web--valor { background: #f2e2bb; border-color: #d7b86d; color: #5b3f10; }
+.etiqueta-promocion { align-self: center; display: inline-block; padding: .18rem .65rem; border-radius: 999px; background: #092b20; color: #f3d18c; font-size: .73rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.etiqueta-promocion--modal { margin-bottom: .5rem; }
 .btn-detalle { margin-top: auto; border: 1px solid var(--oro-oscuro); background: transparent; color: var(--oro-oscuro); padding: .4rem .8rem; border-radius: .4rem; font-size: .82rem; font-weight: 600; cursor: pointer; transition: background .2s, color .2s; }
 .btn-detalle:hover { background: var(--oro-oscuro); color: #fffaf0; }
 
 /* Modal */
 .modal-overlay { position: fixed; inset: 0; background: rgba(6, 27, 20, .75); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
-.modal-contenido { position: relative; background: #fffaf0; border-radius: 1rem; max-width: 42rem; width: 100%; max-height: 90vh; overflow-y: auto; padding: 2rem; box-shadow: 0 8px 32px rgba(0,0,0,.3); }
+.modal-contenido { position: relative; background: #fffaf0; color: #061b14; font-family: system-ui, sans-serif; line-height: 1.55; border-radius: 1rem; max-width: 42rem; width: 100%; max-height: 90vh; overflow-y: auto; padding: 2rem; box-shadow: 0 8px 32px rgba(0,0,0,.3); }
 .modal-cerrar { position: absolute; top: .75rem; right: .75rem; width: 2rem; height: 2rem; border: none; background: transparent; font-size: 1.2rem; cursor: pointer; color: #344238; border-radius: 50%; display: grid; place-items: center; }
 .modal-cerrar:hover { background: #f0e6cc; }
 .modal-imagen { width: 100%; max-height: 20rem; object-fit: cover; border-radius: .5rem; margin-bottom: 1rem; }
-.modal-titulo { margin: 0 0 .5rem; font: 600 1.8rem Georgia, serif; color: var(--verde-oscuro); }
-.modal-desc { margin: 0 0 1rem; font-size: 1rem; color: #344238; font-style: italic; }
-.modal-detalle { margin: 0 0 1.5rem; font-size: .95rem; line-height: 1.65; color: #344238; white-space: pre-wrap; }
-.modal-accion { text-align: center; }
+.modal-subtitulo { margin: 0 0 .35rem; font-size: .84rem; font-weight: 650; color: #79571c; letter-spacing: .04em; text-transform: uppercase; }
+.modal-titulo { margin: 0 0 .5rem; font: 600 1.8rem Georgia, serif; color: #061b14; }
+.modal-meta { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .9rem; }
+.modal-desc { margin: 0 0 1.15rem; font-size: 1rem; color: #344238; font-style: italic; }
+.modal-bloque { margin: 0 0 1.25rem; padding-top: .95rem; border-top: 1px solid #e5dbc5; }
+.modal-bloque h3 { margin: 0 0 .45rem; font: 600 1.05rem Georgia, serif; color: #092b20; }
+.modal-detalle { margin: 0; font-size: .95rem; line-height: 1.65; color: #344238; white-space: pre-wrap; overflow-wrap: anywhere; }
+.modal-lista { margin: 0; padding-left: 1.25rem; display: grid; gap: .35rem; font-size: .95rem; color: #344238; }
+.modal-lista li::marker { color: #79571c; }
+.modal-accion { text-align: center; margin-top: 1.5rem; }
 .nosotras { display: flex; align-items: center; gap: 1.2rem; padding: 1.45rem clamp(1rem, 4vw, 2.8rem); border-radius: 1rem; background: var(--verde); color: #fff6e5; }
 .nosotras > .loto { flex: 0 0 2.2rem; color: var(--oro); }
 .nosotras h2 { font: 600 1.6rem Georgia, serif; margin: 0 0 .2rem; color: #f6d995; }

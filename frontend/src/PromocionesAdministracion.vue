@@ -6,7 +6,12 @@ const props = defineProps({ csrf: { type: String, required: true } })
 const promociones = ref([])
 const editando = ref(null)
 const nombre = ref('')
+const tituloWeb = ref('')
+const etiquetaWeb = ref('')
+const vigenciaTexto = ref('')
 const descripcion = ref('')
+const detalle = ref('')
+const condiciones = ref('')
 const archivo = ref(null)
 const eliminarImagen = ref(false)
 const versionFormulario = ref(0)
@@ -16,6 +21,10 @@ const ocupado = ref(false)
 const error = ref('')
 const mensaje = ref('')
 const imagenTemporal = ref(null)
+
+function tieneFichaWebAmpliada(promocion) {
+  return Boolean(promocion?.titulo_web || promocion?.etiqueta_web || promocion?.vigencia_texto || promocion?.detalle || promocion?.condiciones)
+}
 
 async function solicitar(ruta, method = 'GET', datos) {
   const headers = { Accept: 'application/json' }
@@ -39,7 +48,12 @@ function editar(promocion = null) {
   limpiarImagen()
   editando.value = promocion
   nombre.value = promocion?.nombre ?? ''
+  tituloWeb.value = promocion?.titulo_web ?? ''
+  etiquetaWeb.value = promocion?.etiqueta_web ?? ''
+  vigenciaTexto.value = promocion?.vigencia_texto ?? ''
   descripcion.value = promocion?.descripcion ?? ''
+  detalle.value = promocion?.detalle ?? ''
+  condiciones.value = promocion?.condiciones ?? ''
   archivo.value = null
   eliminarImagen.value = false
   versionFormulario.value++
@@ -87,13 +101,27 @@ function guardar() {
     const ruta = editando.value ? `/api/admin/promociones/${editando.value.id}` : '/api/admin/promociones'
     const datos = new FormData()
     datos.append('nombre', nombre.value)
+    datos.append('titulo_web', tituloWeb.value)
+    datos.append('etiqueta_web', etiquetaWeb.value)
+    datos.append('vigencia_texto', vigenciaTexto.value)
     datos.append('descripcion', descripcion.value)
+    datos.append('detalle', detalle.value)
+    datos.append('condiciones', condiciones.value)
     if (archivo.value) datos.append('imagen', archivo.value)
     if (eliminarImagen.value) datos.append('eliminar_imagen', '1')
     const id = editando.value?.id
     await solicitar(ruta, 'POST', datos)
     if (id) {
       editando.value = promociones.value.find(promocion => promocion.id === id)
+      if (editando.value) {
+        nombre.value = editando.value.nombre ?? ''
+        tituloWeb.value = editando.value.titulo_web ?? ''
+        etiquetaWeb.value = editando.value.etiqueta_web ?? ''
+        vigenciaTexto.value = editando.value.vigencia_texto ?? ''
+        descripcion.value = editando.value.descripcion ?? ''
+        detalle.value = editando.value.detalle ?? ''
+        condiciones.value = editando.value.condiciones ?? ''
+      }
       archivo.value = null
       eliminarImagen.value = false
       versionFormulario.value++
@@ -137,7 +165,7 @@ onBeforeUnmount(limpiarImagen)
     <p class="ayuda-estados"><small><strong>Vigente</strong> indica si puede aplicarse en nuevos turnos. <strong>Visible en web</strong> controla si aparece en el sitio público (solo promociones vigentes pueden mostrarse en la web).</small></p>
     <ul class="lista">
       <li v-for="(promocion, index) in promociones" :key="promocion.id" :class="{ oculto: !promocion.vigente || !promocion.visible }">
-        <div class="promocion-info"><span class="promocion-orden">{{ index + 1 }}</span><div class="promocion-detalle"><strong>{{ promocion.nombre }}</strong><small>{{ promocion.descripcion }}</small><small v-if="resumenAuditoria(promocion.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(promocion.auditoria, true) }}</small><div class="badges-promocion"><span :class="['badge', promocion.vigente ? '' : 'sin-imagen']">{{ promocion.vigente ? 'Vigente' : 'No vigente' }}</span><span :class="['badge', promocion.visible ? '' : 'badge-aviso']">{{ promocion.visible ? 'Visible en web' : (promocion.vigente ? 'Oculta en web (solo agenda)' : 'Oculta en web') }}</span><span :class="['badge', { 'sin-imagen': !promocion.imagen_version }]">{{ promocion.imagen_version ? 'con imagen' : 'sin imagen' }}</span></div></div></div>
+        <div class="promocion-info"><span class="promocion-orden">{{ index + 1 }}</span><div class="promocion-detalle"><strong>{{ promocion.titulo_web || promocion.nombre }}</strong><small v-if="promocion.titulo_web && promocion.titulo_web !== promocion.nombre">En agenda: {{ promocion.nombre }}</small><small v-if="promocion.etiqueta_web || promocion.vigencia_texto">{{ [promocion.etiqueta_web, promocion.vigencia_texto].filter(Boolean).join(' · ') }}</small><small>{{ promocion.descripcion }}</small><small v-if="resumenAuditoria(promocion.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(promocion.auditoria, true) }}</small><div class="badges-promocion"><span :class="['badge', promocion.vigente ? '' : 'sin-imagen']">{{ promocion.vigente ? 'Vigente' : 'No vigente' }}</span><span :class="['badge', promocion.visible ? '' : 'badge-aviso']">{{ promocion.visible ? 'Visible en web' : (promocion.vigente ? 'Oculta en web (solo agenda)' : 'Oculta en web') }}</span><span :class="['badge', { 'sin-imagen': !promocion.imagen_version }]">{{ promocion.imagen_version ? 'con imagen' : 'sin imagen' }}</span><span v-if="tieneFichaWebAmpliada(promocion)" class="badge">ficha ampliada</span></div></div></div>
         <div class="promocion-acciones">
           <button type="button" class="secundario icono" :disabled="ocupado || index === 0" title="Mover arriba" :aria-label="`Mover ${promocion.nombre} arriba`" @click="moverPromocion(promocion.id, -1)">↑</button>
           <button type="button" class="secundario icono" :disabled="ocupado || index === promociones.length - 1" title="Mover abajo" :aria-label="`Mover ${promocion.nombre} abajo`" @click="moverPromocion(promocion.id, 1)">↓</button>
@@ -151,16 +179,30 @@ onBeforeUnmount(limpiarImagen)
     <p v-if="!promociones.length" class="vacio">No hay promociones. Creá la primera.</p>
     <dialog ref="dialogo" aria-labelledby="titulo-promocion-dialogo" @close="cerrarFormulario" @cancel="ocupado && $event.preventDefault()">
     <div class="modal-cabecera">
-      <div><span class="modal-etiqueta">PROMOCIONES DE ZENLI</span><h2 id="titulo-promocion-dialogo">{{ editando ? 'Editar promoción' : 'Nueva promoción' }}</h2><p v-if="editando">{{ editando.nombre }}</p><small v-if="editando && resumenAuditoria(editando.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(editando.auditoria, true) }}</small></div>
+      <div><span class="modal-etiqueta">PROMOCIONES DE ZENLI</span><h2 id="titulo-promocion-dialogo">{{ editando ? 'Editar promoción' : 'Nueva promoción' }}</h2><p v-if="editando">En agenda: {{ editando.nombre }}</p><small v-if="editando && resumenAuditoria(editando.auditoria, true)" class="meta-auditoria">{{ resumenAuditoria(editando.auditoria, true) }}</small></div>
       <button type="button" class="cerrar-modal" aria-label="Cerrar formulario" :disabled="ocupado" @click="cerrarFormulario">✕</button>
     </div>
     <div class="modal-avisos" aria-live="polite"><p v-if="error" class="error inline" role="alert">{{ error }}</p><p v-if="mensaje" class="mensaje" role="status">{{ mensaje }}</p></div>
     <form class="formulario-promocion" @submit.prevent="guardar">
-      <h3>Información de la promoción</h3>
-      <label for="promocion-nombre">Nombre</label>
-      <input id="promocion-nombre" v-model="nombre" minlength="2" maxlength="100" :disabled="ocupado" required>
-      <label for="promocion-descripcion">Descripción</label>
-      <textarea id="promocion-descripcion" v-model="descripcion" minlength="5" maxlength="5000" rows="4" :disabled="ocupado" required></textarea>
+      <h3>1. Uso interno (agenda)</h3>
+      <label for="promocion-nombre">Nombre en agenda</label>
+      <input id="promocion-nombre" v-model="nombre" minlength="2" maxlength="100" placeholder="Ej: 10% sábados" :disabled="ocupado" required>
+      <small>Es el nombre corto que aparece en el selector de promociones de los turnos y en la Hoja del día.</small>
+
+      <h3>2. Presentación en el sitio web</h3>
+      <label for="promocion-titulo-web">Título en la web <small>(opcional)</small></label>
+      <input id="promocion-titulo-web" v-model="tituloWeb" maxlength="120" :placeholder="nombre || 'Si lo dejás vacío, usa el nombre de agenda'" :disabled="ocupado">
+      <label for="promocion-etiqueta-web">Etiqueta destacada <small>(opcional)</small></label>
+      <input id="promocion-etiqueta-web" v-model="etiquetaWeb" maxlength="60" placeholder="Ej: 10% OFF · Bienvenida" :disabled="ocupado">
+      <label for="promocion-vigencia-texto">Vigencia informada en la web <small>(opcional)</small></label>
+      <input id="promocion-vigencia-texto" v-model="vigenciaTexto" maxlength="120" placeholder="Ej: Todos los sábados · Cupos limitados" :disabled="ocupado">
+      <label for="promocion-descripcion">Descripción principal</label>
+      <textarea id="promocion-descripcion" v-model="descripcion" minlength="5" maxlength="5000" rows="3" :disabled="ocupado" required></textarea>
+      <label for="promocion-detalle">Detalle ampliado <small>(opcional)</small></label>
+      <textarea id="promocion-detalle" v-model="detalle" maxlength="5000" rows="3" placeholder="Explicación más extensa visible al abrir «Ver detalle» en la web." :disabled="ocupado"></textarea>
+      <label for="promocion-condiciones">Condiciones y aclaraciones <small>(opcional)</small></label>
+      <textarea id="promocion-condiciones" v-model="condiciones" maxlength="3000" rows="3" placeholder="Ej: medios de pago, servicios incluidos o si es acumulable." :disabled="ocupado"></textarea>
+
       <label for="promocion-imagen">Imagen</label>
       <div v-if="editando?.imagen_version" class="imagen-actual"><img :src="`/api/admin/promociones/${editando.id}/imagen/${editando.imagen_version}`" alt="Imagen actual"></div>
       <div v-if="imagenTemporal" class="vista-previa-promocion"><img :src="imagenTemporal" alt="Vista previa nueva"></div>
@@ -181,6 +223,7 @@ onBeforeUnmount(limpiarImagen)
 .ayuda-estados { margin: .25rem 0 0; }
 h2 { font-family: Georgia, serif; margin: 0 0 .4rem; }
 h3 { margin: 0 0 .4rem; font-size: 1rem; overflow-wrap: anywhere; }
+.formulario-promocion h3:not(:first-child) { margin-top: .85rem; padding-top: .85rem; border-top: 1px solid #e4dac3; }
 .acciones { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .lista { margin: .75rem 0 0; padding: 0; list-style: none; }
 .lista li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 0; border-bottom: 1px solid #e4dac3; font-size: .88rem; }

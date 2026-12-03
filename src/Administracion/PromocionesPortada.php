@@ -20,7 +20,7 @@ final readonly class PromocionesPortada
 
     public function listar(bool $publicas = false): array
     {
-        $columnas = 'p.id AS id, p.nombre AS nombre, p.descripcion AS descripcion, p.imagenVersion AS imagen_version, p.orden AS orden';
+        $columnas = 'p.id AS id, p.nombre AS nombre, p.tituloWeb AS titulo_web, p.etiquetaWeb AS etiqueta_web, p.vigenciaTexto AS vigencia_texto, p.descripcion AS descripcion, p.detalle AS detalle, p.condiciones AS condiciones, p.imagenVersion AS imagen_version, p.orden AS orden';
         if (!$publicas) {
             $columnas .= ', p.visible AS visible, p.vigente AS vigente, p.creadoPor AS creado_por, p.creadoEn AS creado_en, p.actualizadoPor AS actualizado_por, p.actualizadoEn AS actualizado_en';
         }
@@ -80,6 +80,7 @@ final readonly class PromocionesPortada
         if (mb_strlen($nombre) < 2 || mb_strlen($nombre) > 100 || mb_strlen($descripcion) < 5 || mb_strlen($descripcion) > 5000) {
             throw new InvalidArgumentException('El nombre debe tener entre 2 y 100 caracteres y la descripción entre 5 y 5000.');
         }
+        $camposWeb = $this->normalizarCamposWeb($datos);
         if ($archivo !== null && $eliminarImagen) {
             throw new InvalidArgumentException('Elegí reemplazar o eliminar la imagen, no ambas opciones.');
         }
@@ -97,13 +98,18 @@ final readonly class PromocionesPortada
             $imagen = [$bytes, $info['mime'], hash('sha256', $bytes)];
         }
         if ($id === null) {
-            $this->entidades->getConnection()->transactional(function () use ($nombre, $descripcion, $autor, $imagen): void {
+            $this->entidades->getConnection()->transactional(function () use ($nombre, $descripcion, $camposWeb, $autor, $imagen): void {
                 $this->entidades->getConnection()->executeStatement('LOCK TABLE promociones_portada IN SHARE ROW EXCLUSIVE MODE');
                 $maximo = $this->entidades->createQuery('SELECT MAX(p.orden) FROM App\Entity\PromocionPortada p WHERE p.eliminado = false')->getSingleScalarResult();
                 $ahora = new DateTimeImmutable();
                 $promocion = new PromocionPortada();
                 $promocion->nombre = $nombre;
                 $promocion->descripcion = $descripcion;
+                $promocion->tituloWeb = $camposWeb['titulo_web'] ?? null;
+                $promocion->etiquetaWeb = $camposWeb['etiqueta_web'] ?? null;
+                $promocion->vigenciaTexto = $camposWeb['vigencia_texto'] ?? null;
+                $promocion->detalle = $camposWeb['detalle'] ?? null;
+                $promocion->condiciones = $camposWeb['condiciones'] ?? null;
                 $promocion->creadoPor = $autor;
                 $promocion->creadoEn = $ahora;
                 $promocion->actualizadoPor = $autor;
@@ -117,9 +123,31 @@ final readonly class PromocionesPortada
             });
             return;
         }
-        $setImagen = ($eliminarImagen || $imagen !== null) ? ', p.imagen = :imagen, p.imagenTipo = :tipo, p.imagenVersion = :version' : '';
-        $consulta = $this->entidades->createQuery("UPDATE App\\Entity\\PromocionPortada p SET p.nombre = :nombre, p.descripcion = :descripcion, p.actualizadoPor = :autor, p.actualizadoEn = :fecha$setImagen WHERE p.id = :id AND p.eliminado = false")
+        $asignaciones = ['p.nombre = :nombre', 'p.descripcion = :descripcion', 'p.actualizadoPor = :autor', 'p.actualizadoEn = :fecha'];
+        $mapaPropiedades = [
+            'titulo_web' => 'tituloWeb',
+            'etiqueta_web' => 'etiquetaWeb',
+            'vigencia_texto' => 'vigenciaTexto',
+            'detalle' => 'detalle',
+            'condiciones' => 'condiciones',
+        ];
+        foreach ($mapaPropiedades as $clave => $propiedad) {
+            if (array_key_exists($clave, $camposWeb)) {
+                $asignaciones[] = "p.$propiedad = :$clave";
+            }
+        }
+        if ($eliminarImagen || $imagen !== null) {
+            $asignaciones[] = 'p.imagen = :imagen';
+            $asignaciones[] = 'p.imagenTipo = :tipo';
+            $asignaciones[] = 'p.imagenVersion = :version';
+        }
+        $consulta = $this->entidades->createQuery('UPDATE App\Entity\PromocionPortada p SET '.implode(', ', $asignaciones).' WHERE p.id = :id AND p.eliminado = false')
             ->setParameter('nombre', $nombre)->setParameter('descripcion', $descripcion)->setParameter('autor', $autor)->setParameter('fecha', new DateTimeImmutable())->setParameter('id', $id);
+        foreach ($mapaPropiedades as $clave => $_) {
+            if (array_key_exists($clave, $camposWeb)) {
+                $consulta->setParameter($clave, $camposWeb[$clave]);
+            }
+        }
         if ($eliminarImagen || $imagen !== null) {
             $consulta->setParameter('imagen', $imagen[0] ?? null, 'blob')->setParameter('tipo', $imagen[1] ?? null)->setParameter('version', $imagen[2] ?? null);
         }
@@ -127,6 +155,46 @@ final readonly class PromocionesPortada
         if ($afectadas !== 1) {
             throw new InvalidArgumentException('La promoción no existe.');
         }
+    }
+
+    /**
+     * @param array<string, mixed> $datos
+     * @return array<string, ?string>
+     */
+    private function normalizarCamposWeb(array $datos): array
+    {
+        $reglas = [
+            'titulo_web' => [2, 120, 'El título para la web debe tener entre 2 y 120 caracteres.'],
+            'etiqueta_web' => [0, 60, 'La etiqueta destacada no puede superar los 60 caracteres.'],
+            'vigencia_texto' => [0, 120, 'El texto de vigencia para la web no puede superar los 120 caracteres.'],
+            'detalle' => [0, 5000, 'El detalle ampliado no puede superar los 5000 caracteres.'],
+            'condiciones' => [0, 3000, 'Las condiciones y aclaraciones no pueden superar los 3000 caracteres.'],
+        ];
+        $resultado = [];
+        foreach ($reglas as $campo => [$min, $max, $error]) {
+            if (!array_key_exists($campo, $datos)) {
+                continue;
+            }
+            $valor = $datos[$campo];
+            if ($valor === null) {
+                $resultado[$campo] = null;
+                continue;
+            }
+            if (!is_string($valor) || str_contains($valor, "\0")) {
+                throw new InvalidArgumentException($error);
+            }
+            $limpio = trim($valor);
+            if ($limpio === '') {
+                $resultado[$campo] = null;
+                continue;
+            }
+            $largo = mb_strlen($limpio);
+            if ($largo < $min || $largo > $max) {
+                throw new InvalidArgumentException($error);
+            }
+            $resultado[$campo] = $limpio;
+        }
+        return $resultado;
     }
 
     public function visibilidad(int $id, bool $visible, string $autor): void

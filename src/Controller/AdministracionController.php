@@ -233,7 +233,8 @@ final readonly class AdministracionController
             if ($nombre === '' || ($peticion->request->has('descripcion_corta') && trim($descripcionCorta) === '')) {
                 return $this->error('Ingresá un nombre y, si cargás la descripción corta, completala.', 422);
             }
-            $id = $this->servicios->crear($nombre, $descripcionCorta, $detalle, $archivo, $usuario['id']);
+            $fichaWeb = $this->extraerFichaWebServicio($peticion);
+            $id = $this->servicios->crear($nombre, $descripcionCorta, $detalle, $archivo, $usuario['id'], $fichaWeb);
         } catch (InvalidArgumentException $error) {
             return $this->error($error->getMessage(), 422);
         }
@@ -258,7 +259,8 @@ final readonly class AdministracionController
             if ($nombre === '' || $descripcionCorta === '') {
                 return $this->error('Completá nombre y descripción corta.', 422);
             }
-            $this->servicios->actualizar((int)$id, $nombre, $descripcionCorta, $detalle, $archivo, $eliminarImagen, $usuario['id']);
+            $fichaWeb = $this->extraerFichaWebServicio($peticion);
+            $this->servicios->actualizar((int)$id, $nombre, $descripcionCorta, $detalle, $archivo, $eliminarImagen, $usuario['id'], $fichaWeb);
         } catch (InvalidArgumentException $error) {
             return $this->error($error->getMessage(), 422);
         }
@@ -379,6 +381,18 @@ final readonly class AdministracionController
         }
 
         return $this->respuesta(['servicios' => $this->servicios->listar()]);
+    }
+
+    /** @return array<string, string> */
+    private function extraerFichaWebServicio(Request $peticion): array
+    {
+        $ficha = [];
+        foreach (['titulo_web', 'subtitulo_web', 'beneficios', 'indicaciones', 'duracion_web', 'precio_web'] as $campo) {
+            if ($peticion->request->has($campo)) {
+                $ficha[$campo] = $peticion->request->getString($campo);
+            }
+        }
+        return $ficha;
     }
 
     private function error(string $mensaje, int $estado): JsonResponse

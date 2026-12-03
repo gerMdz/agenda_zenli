@@ -17,11 +17,29 @@ class ServicioPortada
     #[ORM\Column(length: 100)]
     public string $nombre;
 
+    #[ORM\Column(name: 'titulo_web', length: 120, nullable: true)]
+    public ?string $tituloWeb = null;
+
+    #[ORM\Column(name: 'subtitulo_web', length: 160, nullable: true)]
+    public ?string $subtituloWeb = null;
+
     #[ORM\Column(name: 'descripcion_corta', length: 255)]
     public string $descripcionCorta;
 
     #[ORM\Column(type: 'text', nullable: true)]
     public ?string $detalle = null;
+
+    #[ORM\Column(type: 'text', nullable: true)]
+    public ?string $beneficios = null;
+
+    #[ORM\Column(type: 'text', nullable: true)]
+    public ?string $indicaciones = null;
+
+    #[ORM\Column(name: 'duracion_web', length: 80, nullable: true)]
+    public ?string $duracionWeb = null;
+
+    #[ORM\Column(name: 'precio_web', length: 80, nullable: true)]
+    public ?string $precioWeb = null;
 
     #[ORM\Column(type: 'integer')]
     public int $orden = 0;

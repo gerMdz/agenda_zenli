@@ -44,7 +44,7 @@ foreach ($migracion->getSql() as $consulta) {
 }
 $ordenInicial = $conexion->fetchFirstColumn('SELECT nombre FROM promociones_portada ORDER BY orden, id');
 if ($ordenInicial !== ['Eliminada', 'Oculta', 'Antigua']) throw new RuntimeException('La migración debe preservar el orden previo.');
-$conexion->executeStatement('ALTER TABLE promociones_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ, ADD vigente BOOLEAN NOT NULL DEFAULT TRUE');
+$conexion->executeStatement('ALTER TABLE promociones_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ, ADD vigente BOOLEAN NOT NULL DEFAULT TRUE, ADD titulo_web VARCHAR(120), ADD etiqueta_web VARCHAR(60), ADD vigencia_texto VARCHAR(120), ADD detalle TEXT, ADD condiciones TEXT');
 App\Doctrine\InstanteType::registrar();
 $configuracion = ORMSetup::createAttributeMetadataConfiguration([__DIR__.'/../src/Entity'], true);
 $configuracion->enableNativeLazyObjects(true);
@@ -201,4 +201,45 @@ $verificar($controller->visibilidad($petVis, $idTercera)->getStatusCode() === 42
 $verificar($controller->vigencia($petVig('{"vigente":true}', $sesion), $idTercera)->getStatusCode() === 200, 'Debe permitir reactivar la vigencia.');
 $verificar($promociones->listar()[0]['vigente'] === true && $promociones->listar()[0]['visible'] === false, 'Al reactivar vigencia debe quedar oculta hasta mostrarla.');
 $verificar($controller->visibilidad($petVis, $idTercera)->getStatusCode() === 200 && count($promociones->listar(true)) === 1, 'Una vez vigente puede volver a mostrarse en la web.');
-fwrite(STDOUT, "Promociones de portada y vigencia verificadas.\n");
+
+// Ampliación web de promociones (Etapa 2): campos comerciales separados del nombre de agenda
+$petPromoWeb = Symfony\Component\HttpFoundation\Request::create('/api/admin/promociones/'.$idTercera, 'POST', [
+    'nombre' => '10% Sábados',
+    'titulo_web' => '10% OFF todos los sábados',
+    'etiqueta_web' => '10% OFF',
+    'vigencia_texto' => 'Válido todos los sábados',
+    'descripcion' => 'Descuento especial para sesiones reservadas los sábados.',
+    'detalle' => 'Aplica sobre masajes individuales de 50 y 80 minutos.',
+    'condiciones' => 'No acumulable con otras promociones.',
+], server: ['CONTENT_TYPE' => 'multipart/form-data']);
+$petPromoWeb->setSession($sesion);
+$verificar($controller->guardar($petPromoWeb, $idTercera)->getStatusCode() === 200, 'Debe guardar los campos web ampliados de la promoción.');
+$promoPublica = $promociones->listar(true)[0];
+$verificar(
+    $promoPublica['nombre'] === '10% Sábados'
+    && $promoPublica['titulo_web'] === '10% OFF todos los sábados'
+    && $promoPublica['etiqueta_web'] === '10% OFF'
+    && $promoPublica['vigencia_texto'] === 'Válido todos los sábados'
+    && $promoPublica['detalle'] === 'Aplica sobre masajes individuales de 50 y 80 minutos.'
+    && $promoPublica['condiciones'] === 'No acumulable con otras promociones.',
+    'La promoción pública debe exponer los campos web ampliados manteniendo el nombre interno.',
+);
+// Si se edita solo nombre y descripción sin enviar los campos web, se preservan
+$promociones->guardar($idTercera, ['nombre' => '10% Sábados', 'descripcion' => 'Descripción breve'], 'admin');
+$verificar($promociones->listar(true)[0]['titulo_web'] === '10% OFF todos los sábados' && $promociones->listar(true)[0]['condiciones'] === 'No acumulable con otras promociones.', 'Omitir campos web al actualizar debe conservarlos.');
+// Limpiar campos opcionales con cadena vacía
+$promociones->guardar($idTercera, ['nombre' => '10% Sábados', 'descripcion' => 'Descripción breve', 'titulo_web' => '  ', 'etiqueta_web' => ''], 'admin');
+$verificar($promociones->listar(true)[0]['titulo_web'] === null && $promociones->listar(true)[0]['etiqueta_web'] === null && $promociones->listar(true)[0]['condiciones'] === 'No acumulable con otras promociones.', 'Campos vacíos deben guardarse como null sin tocar los omitidos.');
+// Validaciones de longitud y bytes nulos
+foreach ([
+    ['nombre' => '10% Sábados', 'descripcion' => 'Descripción válida', 'titulo_web' => 'X'],
+    ['nombre' => '10% Sábados', 'descripcion' => 'Descripción válida', 'etiqueta_web' => str_repeat('a', 61)],
+    ['nombre' => '10% Sábados', 'descripcion' => 'Descripción válida', 'condiciones' => "Texto\0nulo"],
+] as $promoInvalida) {
+    try {
+        $promociones->guardar($idTercera, $promoInvalida, 'admin');
+        throw new RuntimeException('Debe rechazar campos web inválidos en promoción.');
+    } catch (InvalidArgumentException) {
+    }
+}
+fwrite(STDOUT, "Promociones de portada, vigencia y ficha web ampliada verificadas.\n");

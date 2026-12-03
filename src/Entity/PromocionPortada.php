@@ -17,8 +17,23 @@ class PromocionPortada
     #[ORM\Column(length: 100)]
     public string $nombre;
 
+    #[ORM\Column(name: 'titulo_web', length: 120, nullable: true)]
+    public ?string $tituloWeb = null;
+
+    #[ORM\Column(name: 'etiqueta_web', length: 60, nullable: true)]
+    public ?string $etiquetaWeb = null;
+
+    #[ORM\Column(name: 'vigencia_texto', length: 120, nullable: true)]
+    public ?string $vigenciaTexto = null;
+
     #[ORM\Column(type: 'text')]
     public string $descripcion;
+
+    #[ORM\Column(type: 'text', nullable: true)]
+    public ?string $detalle = null;
+
+    #[ORM\Column(type: 'text', nullable: true)]
+    public ?string $condiciones = null;
 
     #[ORM\Column(type: 'boolean')]
     public bool $visible = false;

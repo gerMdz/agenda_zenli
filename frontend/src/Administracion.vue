@@ -177,13 +177,30 @@ const servicioCreando = ref(false)
 const nuevoNombre = ref('')
 const servicioEditando = ref(null)
 const editNombre = ref('')
+const editTituloWeb = ref('')
+const editSubtituloWeb = ref('')
 const editDescCorta = ref('')
 const editDetalle = ref('')
+const editBeneficios = ref('')
+const editIndicaciones = ref('')
+const editDuracionWeb = ref('')
+const editPrecioWeb = ref('')
 const editMinimo = ref('')
 const editProfesionales = ref('')
 const editEspaciosIds = ref([])
 const espaciosActivos = computed(() => (ajustesAgenda.value?.espacios ?? []).filter(item => item.activo !== false))
 const espaciosActivosIds = computed(() => new Set(espaciosActivos.value.map(item => item.id)))
+function tieneFichaWebAmpliada(servicio) {
+  return Boolean(
+    servicio?.titulo_web
+    || servicio?.subtitulo_web
+    || servicio?.detalle
+    || servicio?.beneficios
+    || servicio?.indicaciones
+    || servicio?.duracion_web
+    || servicio?.precio_web,
+  )
+}
 function resumenEspaciosServicio(servicio) {
   const ids = servicio.espacios_ids ?? []
   const activos = espaciosActivos.value
@@ -979,9 +996,15 @@ async function crearServicio() {
 
 async function iniciarEdicion(servicio) {
   servicioEditando.value = servicio
-  editNombre.value = servicio.nombre
-  editDescCorta.value = servicio.descripcion_corta
-  editDetalle.value = servicio.detalle
+  editNombre.value = servicio.nombre ?? ''
+  editTituloWeb.value = servicio.titulo_web ?? ''
+  editSubtituloWeb.value = servicio.subtitulo_web ?? ''
+  editDescCorta.value = servicio.descripcion_corta ?? ''
+  editDetalle.value = servicio.detalle ?? ''
+  editBeneficios.value = servicio.beneficios ?? ''
+  editIndicaciones.value = servicio.indicaciones ?? ''
+  editDuracionWeb.value = servicio.duracion_web ?? ''
+  editPrecioWeb.value = servicio.precio_web ?? ''
   editMinimo.value = servicio.duracion_minima ?? ''
   editProfesionales.value = servicio.profesionales_requeridos ?? ''
   const activos = espaciosActivosIds.value
@@ -998,15 +1021,21 @@ async function iniciarEdicion(servicio) {
   mensaje.value = ''
   await nextTick()
   dialogoServicio.value.showModal()
-  document.getElementById(serviciosEnPortada.value ? 'edit-desc' : 'edit-nombre')?.focus()
+  document.getElementById(serviciosEnPortada.value ? 'edit-titulo-web' : 'edit-nombre')?.focus()
 }
 
 function cancelarEdicion() {
   if (dialogoServicio.value?.open) dialogoServicio.value.close()
   servicioEditando.value = null
   editNombre.value = ''
+  editTituloWeb.value = ''
+  editSubtituloWeb.value = ''
   editDescCorta.value = ''
   editDetalle.value = ''
+  editBeneficios.value = ''
+  editIndicaciones.value = ''
+  editDuracionWeb.value = ''
+  editPrecioWeb.value = ''
   editEspaciosIds.value = []
   editArchivo.value = null
   editEliminarImagen.value = false
@@ -1038,19 +1067,35 @@ async function guardarEdicion() {
   ocupado.value = true
   try {
     const datos = new FormData()
+    datos.set('titulo_web', editTituloWeb.value)
+    datos.set('subtitulo_web', editSubtituloWeb.value)
     datos.set('descripcion_corta', editDescCorta.value)
     datos.set('detalle', editDetalle.value)
+    datos.set('beneficios', editBeneficios.value)
+    datos.set('indicaciones', editIndicaciones.value)
+    datos.set('duracion_web', editDuracionWeb.value)
+    datos.set('precio_web', editPrecioWeb.value)
     if (editArchivo.value) datos.set('imagen', editArchivo.value)
     if (editEliminarImagen.value) datos.set('eliminar_imagen', '1')
     const resultado = await api(`/api/admin/servicios/${servicioEditando.value.id}`, { method: 'POST', datos })
     servicios.value = resultado.servicios
     servicioEditando.value = resultado.servicios.find(servicio => servicio.id === servicioEditando.value.id)
+    if (servicioEditando.value) {
+      editTituloWeb.value = servicioEditando.value.titulo_web ?? ''
+      editSubtituloWeb.value = servicioEditando.value.subtitulo_web ?? ''
+      editDescCorta.value = servicioEditando.value.descripcion_corta ?? ''
+      editDetalle.value = servicioEditando.value.detalle ?? ''
+      editBeneficios.value = servicioEditando.value.beneficios ?? ''
+      editIndicaciones.value = servicioEditando.value.indicaciones ?? ''
+      editDuracionWeb.value = servicioEditando.value.duracion_web ?? ''
+      editPrecioWeb.value = servicioEditando.value.precio_web ?? ''
+    }
     editArchivo.value = null
     editEliminarImagen.value = false
     if (entradaImagenEdicion.value) entradaImagenEdicion.value.value = ''
     if (servicioImagenTemporal.value) URL.revokeObjectURL(servicioImagenTemporal.value)
     servicioImagenTemporal.value = null
-    editarMensaje.value = 'Datos del servicio guardados.'
+    editarMensaje.value = 'Presentación web del servicio guardada.'
   } catch (fallo) {
     editarError.value = fallo.message
   } finally {
@@ -1726,15 +1771,22 @@ onBeforeUnmount(() => {
               <div class="servicio-info">
                 <span v-if="serviciosEnPortada" class="servicio-orden">{{ index + 1 }}</span>
                 <div class="servicio-detalle">
-                  <strong>{{ servicio.nombre }}</strong>
                   <template v-if="serviciosEnPortada">
+                    <strong>{{ servicio.titulo_web || servicio.nombre }}</strong>
+                    <small v-if="servicio.titulo_web && servicio.titulo_web !== servicio.nombre">En agenda: {{ servicio.nombre }}</small>
+                    <small v-if="servicio.subtitulo_web">{{ servicio.subtitulo_web }}</small>
                     <small>{{ servicio.descripcion_corta || 'Falta la descripción para publicar' }}</small>
-                    <span v-if="!servicio.vigente" class="badge sin-imagen">No vigente</span>
-                    <span v-else-if="!servicio.visible" class="badge badge-aviso">Oculto en web</span>
-                    <span v-if="servicio.imagen_version" class="badge">con imagen</span>
-                    <span v-else class="badge sin-imagen">sin imagen</span>
+                    <div class="badges-servicio">
+                      <span v-if="!servicio.vigente" class="badge sin-imagen">No vigente</span>
+                      <span v-else-if="!servicio.visible" class="badge badge-aviso">Oculto en web</span>
+                      <span v-else class="badge">Visible en web</span>
+                      <span v-if="servicio.imagen_version" class="badge">con imagen</span>
+                      <span v-else class="badge sin-imagen">sin imagen</span>
+                      <span v-if="tieneFichaWebAmpliada(servicio)" class="badge">ficha ampliada</span>
+                    </div>
                   </template>
                   <template v-else>
+                    <strong>{{ servicio.nombre }}</strong>
                     <div class="badges-servicio">
                       <span class="badge" :class="{ 'sin-imagen': !servicio.vigente }">{{ servicio.vigente ? 'Vigente' : 'No vigente' }}</span>
                       <span class="badge" :class="{ 'badge-aviso': !servicio.visible }">{{ servicio.visible ? 'Visible en web' : 'Oculto en web' }}</span>
@@ -1793,7 +1845,7 @@ onBeforeUnmount(() => {
           <dialog ref="dialogoServicio" class="modal-servicio" aria-labelledby="titulo-editar-servicio" @close="cancelarEdicion" @cancel="ocupado && $event.preventDefault()">
             <template v-if="servicioEditando">
             <div class="modal-cabecera">
-              <div><span class="modal-etiqueta">SERVICIOS DE ZENLI</span><h2 id="titulo-editar-servicio">{{ serviciosEnPortada ? 'Editar presentación' : 'Editar servicio' }}</h2><p>{{ servicioEditando.nombre }}</p><small v-if="resumenAuditoria(servicioEditando.auditoria)" class="meta-auditoria">{{ resumenAuditoria(servicioEditando.auditoria) }}</small></div>
+              <div><span class="modal-etiqueta">SERVICIOS DE ZENLI</span><h2 id="titulo-editar-servicio">{{ serviciosEnPortada ? 'Editar presentación web' : 'Editar servicio' }}</h2><p>En agenda: {{ servicioEditando.nombre }}</p><small v-if="resumenAuditoria(servicioEditando.auditoria)" class="meta-auditoria">{{ resumenAuditoria(servicioEditando.auditoria) }}</small></div>
               <button type="button" class="cerrar-modal" aria-label="Cerrar edición" :disabled="ocupado" @click="cancelarEdicion">✕</button>
             </div>
             <div class="modal-avisos" aria-live="polite">
@@ -1801,12 +1853,34 @@ onBeforeUnmount(() => {
               <p v-if="editarMensaje" class="mensaje" role="status">{{ editarMensaje }}</p>
             </div>
           <form v-if="serviciosEnPortada" class="formulario-servicio" :key="servicioEditando.id" @submit.prevent="guardarEdicion">
-            <h3>Información para la portada</h3>
-            <label for="edit-desc">Descripción corta</label>
+            <h3>Presentación en la tarjeta del sitio</h3>
+            <small>Estos textos se muestran únicamente en la web pública. El nombre y los tiempos internos de la agenda siguen independientes en <strong>Servicios</strong>.</small>
+            <label for="edit-titulo-web">Título en la web <small>(opcional)</small></label>
+            <input id="edit-titulo-web" v-model="editTituloWeb" type="text" maxlength="120" :placeholder="servicioEditando.nombre" :disabled="ocupado">
+            <small>Si lo dejás vacío, en la web se muestra el nombre de la agenda («{{ servicioEditando.nombre }}»).</small>
+            <label for="edit-subtitulo-web">Subtítulo o enfoque breve <small>(opcional)</small></label>
+            <input id="edit-subtitulo-web" v-model="editSubtituloWeb" type="text" maxlength="160" placeholder="Ej: Presión suave · Técnicas orientales" :disabled="ocupado">
+            <label for="edit-desc">Resumen de tarjeta</label>
             <input id="edit-desc" v-model="editDescCorta" type="text" maxlength="255" :disabled="ocupado" required>
-            <label for="edit-detalle">Detalle extenso <small>(opcional)</small></label>
-            <textarea id="edit-detalle" v-model="editDetalle" rows="4" :disabled="ocupado"></textarea>
-            <label for="edit-imagen">Imagen</label>
+
+            <h3>Ficha ampliada («Ver detalle»)</h3>
+            <label for="edit-detalle">¿De qué se trata? <small>(opcional)</small></label>
+            <textarea id="edit-detalle" v-model="editDetalle" rows="4" maxlength="5000" placeholder="Explicá en profundidad la técnica, el ritmo y la experiencia del tratamiento." :disabled="ocupado"></textarea>
+            <label for="edit-beneficios">Beneficios y qué incluye <small>(opcional)</small></label>
+            <textarea id="edit-beneficios" v-model="editBeneficios" rows="4" maxlength="3000" placeholder="Un ítem por línea para mostrarlo como lista en el sitio." :disabled="ocupado"></textarea>
+            <small>Escribí un beneficio por línea para mostrarlo con viñetas en la ventana de detalle.</small>
+            <label for="edit-indicaciones">Aclaraciones y recomendaciones <small>(opcional)</small></label>
+            <textarea id="edit-indicaciones" v-model="editIndicaciones" rows="3" maxlength="3000" placeholder="Ej: para quién está recomendado, intensidad o sugerencias previas." :disabled="ocupado"></textarea>
+
+            <h3>Datos informativos para la web <small>(opcionales)</small></h3>
+            <label for="edit-duracion-web">Duración informada en la web <small>(opcional)</small></label>
+            <input id="edit-duracion-web" v-model="editDuracionWeb" type="text" maxlength="80" placeholder="Ej: 50 min · 80 min" :disabled="ocupado">
+            <small>Texto libre para visitantes; no modifica ni expone el tiempo mínimo configurado en la agenda.</small>
+            <label for="edit-precio-web">Referencia de valor en la web <small>(opcional)</small></label>
+            <input id="edit-precio-web" v-model="editPrecioWeb" type="text" maxlength="80" placeholder="Dejalo vacío si preferís no mostrar valores" :disabled="ocupado">
+
+            <h3>Imagen</h3>
+            <label for="edit-imagen">Imagen del servicio</label>
             <div v-if="servicioEditando.imagen_version" class="imagen-actual">
               <img :src="`/api/servicios/${servicioEditando.id}/imagen/${servicioEditando.imagen_version}`" alt="Imagen actual">
             </div>
@@ -1817,9 +1891,9 @@ onBeforeUnmount(() => {
             <label v-if="servicioEditando.imagen_version" class="casilla">
               <input v-model="editEliminarImagen" type="checkbox" :disabled="ocupado"> Eliminar imagen actual
             </label>
-            <small>Subí una nueva imagen para reemplazar la actual o marcá para eliminarla.</small>
+            <small>Subí una nueva imagen para reemplazar la actual o marcá para eliminarla. JPG, PNG o WebP, hasta 4 MB.</small>
             <div class="acciones">
-              <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar cambios</button>
+              <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar presentación web</button>
             </div>
           </form>
           <form v-else class="formulario-servicio configuracion-modal" @submit.prevent="guardarConfiguracionServicio">
@@ -1947,6 +2021,7 @@ small { font-size: .79rem; color: #526255; }
 .badge.badge-aviso { background: #faebd4; color: #6e4410; }
 .espacio-inactivo, .bloqueo-pasado { opacity: .65; }
 .formulario-servicio { margin-top: 1.25rem; }
+.formulario-servicio h3:not(:first-child) { margin-top: .85rem; padding-top: .85rem; border-top: 1px solid #e4dac3; }
 .formulario-servicio textarea { min-width: 0; width: 100%; padding: .62rem .7rem; border: 1px solid #aaab98; border-radius: .4rem; background: #fffdf7; color: #15372a; font: inherit; resize: vertical; }
 .avisos-servicios { display: contents; }
 .avisos-servicios p { position: sticky; top: .5rem; z-index: 1; margin: 0 0 .75rem; box-shadow: 0 .25rem 1rem #15372a1a; }

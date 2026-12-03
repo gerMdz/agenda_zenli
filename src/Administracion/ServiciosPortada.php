@@ -49,13 +49,18 @@ final class ServiciosPortada
         );
     }
 
+    /** @param array<string, mixed> $fichaWeb */
     public function crear(
         string $nombre,
         string $descripcionCorta,
         string $detalle,
         ?UploadedFile $archivo,
         string $autor,
+        array $fichaWeb = [],
     ): int {
+        if (str_contains($nombre, "\0") || str_contains($descripcionCorta, "\0") || str_contains($detalle, "\0")) {
+            throw new InvalidArgumentException('Revisá los textos ingresados del servicio.');
+        }
         $nombre = trim($nombre);
         $descripcionCorta = trim($descripcionCorta);
         $detalle = trim($detalle);
@@ -66,6 +71,10 @@ final class ServiciosPortada
         if ($descripcionCorta !== '' && (mb_strlen($descripcionCorta) < 5 || mb_strlen($descripcionCorta) > 255)) {
             throw new InvalidArgumentException('La descripción corta debe tener entre 5 y 255 caracteres.');
         }
+        if (mb_strlen($detalle) > 5000) {
+            throw new InvalidArgumentException('El detalle extenso no puede superar los 5000 caracteres.');
+        }
+        $web = $this->normalizarFichaWeb($fichaWeb);
 
         $maxOrden = $this->entidades->createQuery('SELECT MAX(s.orden) FROM App\Entity\ServicioPortada s')->getSingleScalarResult();
         $nuevoOrden = (int) $maxOrden + 1;
@@ -89,7 +98,7 @@ final class ServiciosPortada
             $version = hash('sha256', $bytes);
         }
 
-        return $this->conexion->transactional(function () use ($nombre, $descripcionCorta, $detalle, $nuevoOrden, $autor, $contenido, $tipo, $version): int {
+        return $this->conexion->transactional(function () use ($nombre, $descripcionCorta, $detalle, $web, $nuevoOrden, $autor, $contenido, $tipo, $version): int {
             $servicio = new ServicioPortada();
             $servicio->nombre = $nombre;
             $servicio->descripcionCorta = $descripcionCorta;
@@ -97,6 +106,7 @@ final class ServiciosPortada
                 $servicio->visible = false;
             }
             $servicio->detalle = $detalle;
+            $this->aplicarFichaWeb($servicio, $web);
             $servicio->orden = $nuevoOrden;
             $servicio->imagenVersion = $version;
             $this->auditar($servicio, $autor, true);
@@ -109,6 +119,7 @@ final class ServiciosPortada
         });
     }
 
+    /** @param array<string, mixed> $fichaWeb */
     public function actualizar(
         int $id,
         ?string $nombre,
@@ -117,10 +128,14 @@ final class ServiciosPortada
         ?UploadedFile $archivo,
         bool $eliminarImagen,
         string $autor,
+        array $fichaWeb = [],
     ): void {
         $servicio = $this->buscar($id);
         if ($servicio === null) {
             throw new InvalidArgumentException('El servicio no existe.');
+        }
+        if (($nombre !== null && str_contains($nombre, "\0")) || str_contains($descripcionCorta, "\0") || str_contains($detalle, "\0")) {
+            throw new InvalidArgumentException('Revisá los textos ingresados del servicio.');
         }
 
         $nombre = $nombre === null ? null : trim($nombre);
@@ -133,6 +148,10 @@ final class ServiciosPortada
         if (mb_strlen($descripcionCorta) < 5 || mb_strlen($descripcionCorta) > 255) {
             throw new InvalidArgumentException('La descripción corta debe tener entre 5 y 255 caracteres.');
         }
+        if (mb_strlen($detalle) > 5000) {
+            throw new InvalidArgumentException('El detalle extenso no puede superar los 5000 caracteres.');
+        }
+        $web = $this->normalizarFichaWeb($fichaWeb);
 
         $contenido = null;
         $tipo = null;
@@ -156,12 +175,13 @@ final class ServiciosPortada
             $servicio->imagenVersion = $version;
         }
 
-        $this->conexion->transactional(function () use ($servicio, $nombre, $descripcionCorta, $detalle, $autor, $eliminarImagen, $contenido, $tipo): void {
+        $this->conexion->transactional(function () use ($servicio, $nombre, $descripcionCorta, $detalle, $web, $autor, $eliminarImagen, $contenido, $tipo): void {
             if ($nombre !== null) {
                 $servicio->nombre = $nombre;
             }
             $servicio->descripcionCorta = $descripcionCorta;
             $servicio->detalle = $detalle;
+            $this->aplicarFichaWeb($servicio, $web);
             $this->auditar($servicio, $autor);
             $this->entidades->flush();
             if ($eliminarImagen || $contenido !== null) {
@@ -385,9 +405,18 @@ final class ServiciosPortada
     private function fila(ServicioPortada $servicio, bool $publica = false, ?NombresAutores $autores = null, array $mapa = [], array $espaciosIds = []): array
     {
         $fila = [
-            'id' => $servicio->id, 'nombre' => $servicio->nombre,
-            'descripcion_corta' => $servicio->descripcionCorta, 'detalle' => $servicio->detalle,
-            'orden' => $servicio->orden, 'imagen_version' => $servicio->imagenVersion,
+            'id' => $servicio->id,
+            'nombre' => $servicio->nombre,
+            'titulo_web' => $servicio->tituloWeb,
+            'subtitulo_web' => $servicio->subtituloWeb,
+            'descripcion_corta' => $servicio->descripcionCorta,
+            'detalle' => $servicio->detalle,
+            'beneficios' => $servicio->beneficios,
+            'indicaciones' => $servicio->indicaciones,
+            'duracion_web' => $servicio->duracionWeb,
+            'precio_web' => $servicio->precioWeb,
+            'orden' => $servicio->orden,
+            'imagen_version' => $servicio->imagenVersion,
             'duracion_minima' => $servicio->duracionMinima,
             'profesionales_requeridos' => $servicio->profesionalesRequeridos,
             'configuracion_completa' => $servicio->duracionMinima !== null && $servicio->profesionalesRequeridos !== null,
@@ -409,6 +438,70 @@ final class ServiciosPortada
             ];
         }
         return $fila;
+    }
+
+    /**
+     * @param array<string, mixed> $fichaWeb
+     * @return array<string, ?string>
+     */
+    private function normalizarFichaWeb(array $fichaWeb): array
+    {
+        $reglas = [
+            'titulo_web' => [2, 120, 'El título para la web debe tener entre 2 y 120 caracteres.'],
+            'subtitulo_web' => [0, 160, 'El subtítulo para la web no puede superar los 160 caracteres.'],
+            'beneficios' => [0, 3000, 'Los beneficios no pueden superar los 3000 caracteres.'],
+            'indicaciones' => [0, 3000, 'Las aclaraciones y recomendaciones no pueden superar los 3000 caracteres.'],
+            'duracion_web' => [0, 80, 'La duración informada para la web no puede superar los 80 caracteres.'],
+            'precio_web' => [0, 80, 'La referencia de valor para la web no puede superar los 80 caracteres.'],
+        ];
+        $resultado = [];
+        foreach ($reglas as $campo => [$min, $max, $error]) {
+            if (!array_key_exists($campo, $fichaWeb)) {
+                continue;
+            }
+            $valor = $fichaWeb[$campo];
+            if ($valor === null) {
+                $resultado[$campo] = null;
+                continue;
+            }
+            if (!is_string($valor) || str_contains($valor, "\0")) {
+                throw new InvalidArgumentException($error);
+            }
+            $limpio = trim($valor);
+            if ($limpio === '') {
+                $resultado[$campo] = null;
+                continue;
+            }
+            $largo = mb_strlen($limpio);
+            if ($largo < $min || $largo > $max) {
+                throw new InvalidArgumentException($error);
+            }
+            $resultado[$campo] = $limpio;
+        }
+        return $resultado;
+    }
+
+    /** @param array<string, ?string> $web */
+    private function aplicarFichaWeb(ServicioPortada $servicio, array $web): void
+    {
+        if (array_key_exists('titulo_web', $web)) {
+            $servicio->tituloWeb = $web['titulo_web'];
+        }
+        if (array_key_exists('subtitulo_web', $web)) {
+            $servicio->subtituloWeb = $web['subtitulo_web'];
+        }
+        if (array_key_exists('beneficios', $web)) {
+            $servicio->beneficios = $web['beneficios'];
+        }
+        if (array_key_exists('indicaciones', $web)) {
+            $servicio->indicaciones = $web['indicaciones'];
+        }
+        if (array_key_exists('duracion_web', $web)) {
+            $servicio->duracionWeb = $web['duracion_web'];
+        }
+        if (array_key_exists('precio_web', $web)) {
+            $servicio->precioWeb = $web['precio_web'];
+        }
     }
 
     private function auditar(ServicioPortada $servicio, string $autor, bool $creacion = false): void

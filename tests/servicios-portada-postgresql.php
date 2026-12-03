@@ -51,7 +51,7 @@ $migracion->up(new Schema());
 foreach ($migracion->getSql() as $consulta) {
     $conexion->executeStatement($consulta->getStatement(), $consulta->getParameters(), $consulta->getTypes());
 }
-$conexion->executeStatement('ALTER TABLE servicios_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ, ADD vigente BOOLEAN NOT NULL DEFAULT TRUE');
+$conexion->executeStatement('ALTER TABLE servicios_portada ADD creado_por VARCHAR(100), ADD creado_en TIMESTAMPTZ, ADD vigente BOOLEAN NOT NULL DEFAULT TRUE, ADD titulo_web VARCHAR(120), ADD subtitulo_web VARCHAR(160), ADD beneficios TEXT, ADD indicaciones TEXT, ADD duracion_web VARCHAR(80), ADD precio_web VARCHAR(80)');
 $conexion->executeStatement("CREATE TABLE recursos (id BIGINT PRIMARY KEY, nombre TEXT NOT NULL, activo BOOLEAN NOT NULL DEFAULT true)");
 $conexion->executeStatement("INSERT INTO recursos (id, nombre, activo) VALUES (1, 'Sala grande', true), (2, 'Box manicura', true), (3, 'Sala inactiva', false)");
 require __DIR__.'/../migrations/Version20261201000300.php';
@@ -266,4 +266,59 @@ $verificar($estadoReactivado['vigente'] === true && $estadoReactivado['visible']
 $peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/visible', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"visible":true}');
 $peticion->setSession($sesion);
 $verificar($controller->cambiarVisibilidadServicio($peticion, (string) $otraPareja)->getStatusCode() === 200 && $servicios->obtener($otraPareja)['visible'] === true, 'Una vez vigente puede volver a mostrarse en la web.');
-fwrite(STDOUT, "Visibilidad, vigencia, edición y espacios habilitados del controlador verificados.\n");
+
+// Ampliación web de servicios (Etapa 2): campos comerciales independientes de la agenda
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja, 'POST', [
+    'descripcion_corta' => 'Masaje enfocado en liberar tensiones',
+    'detalle' => 'Trabajo profundo sobre espalda y cuello con maniobras pausadas.',
+    'titulo_web' => 'Masaje Descontracturante Profundo',
+    'subtitulo_web' => 'Presión intensa · Técnicas orientales',
+    'beneficios' => "Alivia contracturas\nMejora la postura",
+    'indicaciones' => 'Avisar si hay lesiones recientes.',
+    'duracion_web' => '50 o 80 min',
+    'precio_web' => 'Consultar',
+], server: ['HTTP_X_ZENLI_CSRF' => 'token']);
+$peticion->setSession($sesion);
+$verificar($controller->actualizarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200, 'Debe guardar la ficha web ampliada sin tocar el nombre de agenda.');
+$fichaGuardada = $servicios->obtener($otraPareja);
+$verificar(
+    $fichaGuardada['nombre'] === 'Servicio editado'
+    && $fichaGuardada['titulo_web'] === 'Masaje Descontracturante Profundo'
+    && $fichaGuardada['subtitulo_web'] === 'Presión intensa · Técnicas orientales'
+    && $fichaGuardada['beneficios'] === "Alivia contracturas\nMejora la postura"
+    && $fichaGuardada['indicaciones'] === 'Avisar si hay lesiones recientes.'
+    && $fichaGuardada['duracion_web'] === '50 o 80 min'
+    && $fichaGuardada['precio_web'] === 'Consultar',
+    'Debe persistir la ficha web ampliada preservando el nombre operativo de agenda.',
+);
+$publicos = array_values(array_filter($servicios->listarVisibles(), static fn (array $item): bool => (int) $item['id'] === $otraPareja));
+$verificar(count($publicos) === 1 && $publicos[0]['titulo_web'] === 'Masaje Descontracturante Profundo' && $publicos[0]['duracion_web'] === '50 o 80 min', 'La API pública debe exponer los campos web del servicio.');
+// Editar configuración de agenda NO altera la ficha web
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja.'/configuracion', 'PATCH', server: ['HTTP_X_ZENLI_CSRF' => 'token', 'CONTENT_TYPE' => 'application/json'], content: '{"nombre":"Nombre Agenda","duracion_minima":60,"profesionales_requeridos":1}');
+$peticion->setSession($sesion);
+$verificar($controller->configurarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200, 'Debe editar configuración de agenda.');
+$fichaTrasAgenda = $servicios->obtener($otraPareja);
+$verificar($fichaTrasAgenda['nombre'] === 'Nombre Agenda' && $fichaTrasAgenda['titulo_web'] === 'Masaje Descontracturante Profundo' && $fichaTrasAgenda['duracion_web'] === '50 o 80 min', 'Cambiar la configuración de agenda no debe pisar la ficha web.');
+// Validar rechazos de longitud / byte nulo
+foreach ([
+    ['descripcion_corta' => 'Descripción válida', 'titulo_web' => 'A'],
+    ['descripcion_corta' => 'Descripción válida', 'titulo_web' => str_repeat('x', 121)],
+    ['descripcion_corta' => 'Descripción válida', 'duracion_web' => str_repeat('x', 81)],
+    ['descripcion_corta' => 'Descripción válida', 'beneficios' => "Texto\0invalido"],
+] as $invalido) {
+    $peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja, 'POST', $invalido, server: ['HTTP_X_ZENLI_CSRF' => 'token']);
+    $peticion->setSession($sesion);
+    $verificar($controller->actualizarServicio($peticion, (string) $otraPareja)->getStatusCode() === 422, 'Debe rechazar campos web inválidos.');
+}
+// Limpiar campos opcionales enviando cadena vacía
+$peticion = Symfony\Component\HttpFoundation\Request::create('/api/admin/servicios/'.$otraPareja, 'POST', [
+    'descripcion_corta' => 'Descripción limpia',
+    'detalle' => '',
+    'titulo_web' => '   ',
+    'precio_web' => '',
+], server: ['HTTP_X_ZENLI_CSRF' => 'token']);
+$peticion->setSession($sesion);
+$verificar($controller->actualizarServicio($peticion, (string) $otraPareja)->getStatusCode() === 200, 'Debe permitir limpiar campos web opcionales.');
+$fichaLimpia = $servicios->obtener($otraPareja);
+$verificar($fichaLimpia['titulo_web'] === null && $fichaLimpia['precio_web'] === null && $fichaLimpia['duracion_web'] === '50 o 80 min', 'Campos vacíos vuelven a null y campos omitidos se conservan.');
+fwrite(STDOUT, "Visibilidad, vigencia, ficha web ampliada, edición y espacios habilitados del controlador verificados.\n");
