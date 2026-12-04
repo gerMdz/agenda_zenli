@@ -1,6 +1,8 @@
 export const gruposMenu = [
   {
-    nombre: 'Agenda',
+    id: 'agenda-config',
+    area: 'agenda',
+    nombre: 'Configuración de agenda',
     enlaces: [
       { id: 'servicios', nombre: 'Servicios' },
       { id: 'profesionales', nombre: 'Profesionales' },
@@ -11,21 +13,29 @@ export const gruposMenu = [
     ],
   },
   {
-    nombre: 'Sitio público',
+    id: 'sitio',
+    area: 'sitio',
+    nombre: 'Sitio web',
     enlaces: [
-      { id: 'portada', nombre: 'Portada' },
-      { id: 'servicios-portada', nombre: 'Servicios en portada' },
+      { id: 'portada', nombre: 'Portada y secciones' },
+      { id: 'servicios-portada', nombre: 'Servicios en el sitio' },
       { id: 'promociones', nombre: 'Promociones' },
-      { id: 'equipo-portada', nombre: 'Profesionales en portada' },
+      { id: 'equipo-portada', nombre: 'Equipo en el sitio' },
     ],
   },
   {
-    nombre: 'Acceso',
+    id: 'acceso',
+    area: 'acceso',
+    nombre: 'Acceso y seguridad',
     enlaces: [
       { id: 'cuentas', nombre: 'Cuentas administradoras' },
       { id: 'auditoria', nombre: 'Auditoría' },
     ],
   },
 ]
+
 export const secciones = gruposMenu.flatMap(grupo => grupo.enlaces)
 
+export function grupoDeSeccion(id) {
+  return gruposMenu.find(grupo => grupo.enlaces.some(item => item.id === id)) ?? gruposMenu[0]
+}

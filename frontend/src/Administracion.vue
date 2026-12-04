@@ -10,7 +10,7 @@ import AdministrarProfesionalesPortada from './AdministrarProfesionalesPortada.v
 import AuditoriaAdministracion from './AuditoriaAdministracion.vue'
 import ClavesAccesoAgenda from './ClavesAccesoAgenda.vue'
 import SeccionesPortadaAdministracion from './SeccionesPortadaAdministracion.vue'
-import { secciones } from './navegacionAdministracion.js'
+import { grupoDeSeccion, secciones } from './navegacionAdministracion.js'
 import { formatearFechaHora, resumenAuditoria } from './formatoAuditoria.js'
 
 function seccionDeUrl() {
@@ -19,6 +19,7 @@ function seccionDeUrl() {
 }
 
 const seccionActiva = ref(seccionDeUrl())
+const grupoActivo = computed(() => grupoDeSeccion(seccionActiva.value.id))
 const serviciosEnPortada = computed(() => seccionActiva.value.id === 'servicios-portada')
 const enServicios = computed(() => seccionActiva.value.id === 'servicios' || serviciosEnPortada.value)
 const contenidoPrincipal = ref(null)
@@ -1229,7 +1230,7 @@ onBeforeUnmount(() => {
     <header>
       <a class="marca" href="/">Zenli</a>
       <a v-if="usuario?.admin" href="/admin/agenda" class="acceso-agenda">Agenda</a>
-      <a href="/" class="enlace-portada">Ver portada ↗</a>
+      <a href="/" class="enlace-portada">Ver sitio ↗</a>
       <button v-if="usuario && admiteClavesAcceso" type="button" class="secundario" :disabled="ocupado" @click="abrirClavesAcceso">Huella o PIN</button>
       <button v-if="usuario" type="button" class="secundario" :disabled="ocupado" @click="salir">Cerrar sesión</button>
     </header>
@@ -1237,6 +1238,7 @@ onBeforeUnmount(() => {
 
     <LayoutAdministracion :usuario="usuario?.admin ? usuario : null" :seccion="seccionActiva.id">
     <main ref="contenidoPrincipal" tabindex="-1">
+      <p v-if="usuario?.admin" class="etiqueta-area" :class="'etiqueta-area--' + grupoActivo.area">{{ grupoActivo.nombre }}</p>
       <h1 id="titulo-seccion-admin">{{ usuario?.admin ? seccionActiva.nombre : 'Administración de Zenli' }}</h1>
       <p v-if="usuario" class="cuenta-actual">{{ usuario.email }}</p>
       <p v-if="cargando" role="status">Cargando…</p>
@@ -1850,7 +1852,7 @@ onBeforeUnmount(() => {
             <p v-if="crearError" class="error inline" role="alert">{{ crearError }}</p>
             <label for="nuevo-nombre">Nombre</label>
             <input id="nuevo-nombre" v-model="nuevoNombre" type="text" maxlength="100" placeholder="Ej: Descontracturante" :disabled="ocupado" required>
-            <p>Podés completar la presentación desde Sitio público cuando quieras publicarlo.</p>
+            <p>Podés completar la presentación desde Sitio web cuando quieras publicarlo.</p>
             <div class="acciones">
               <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Crear servicio</button>
               <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="ocupado" @click="cancelarCreacion">Cancelar</button>
@@ -1972,6 +1974,10 @@ h1 { margin: 0 0 1.25rem; font-size: clamp(2rem, 5vw, 3rem); }
 h2, h3 { margin: 0 0 .4rem; }
 h3 { font-size: 1rem; overflow-wrap: anywhere; }
 main > :is(h1, [role=status]:not(.mensaje), .cuenta-actual) { color: #fff3d8; text-shadow: 0 1px 4px #03130e; }
+.etiqueta-area { display: inline-flex; align-items: center; margin: 0 0 .45rem; padding: .22rem .65rem; border-radius: 999px; font-size: .72rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; border: 1px solid transparent; }
+.etiqueta-area--agenda { background: #143c2a; border-color: #3f7a5d; color: #e2f5e7; }
+.etiqueta-area--sitio { background: #4a350d; border-color: #d8b25c; color: #ffefc7; }
+.etiqueta-area--acceso { background: #26352e; border-color: #6b8075; color: #e7eee9; }
 .cuenta-actual { margin-top: -.85rem; overflow-wrap: anywhere; }
 fieldset { min-width: 0; border: 1px solid #e4dac3; border-radius: .4rem; }
 .paneles { max-width: 58rem; }
