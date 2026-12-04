@@ -2415,11 +2415,6 @@ onMounted(() => {
 .vistas-perfil { padding-bottom: .25rem; margin-bottom: .22rem; border-bottom: 1px solid #ded9cc; }
 .cuenta-zenli :is(summary, button):focus-visible { outline: 2px solid #b48b3d; outline-offset: 2px; }
 .agenda :deep(.estructura) { width: min(100% - 2rem, 98rem); }
-.agenda :deep(nav[aria-label="Menú de administración"]) { background: #103629; border-color: #264d3d; }
-.agenda :deep(nav[aria-label="Menú de administración"] a) { color: #fbefcf; }
-.agenda :deep(nav[aria-label="Menú de administración"] a:hover) { background: #23513c; }
-.agenda :deep(nav[aria-label="Menú de administración"] [aria-current]) { background: #294f3c; box-shadow: inset 3px 0 #dfb969; }
-.agenda :deep(nav[aria-label="Menú de administración"] p) { color: #e0bd77; }
 .tablero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 13rem); grid-template-areas: "calendario acciones" "calendario resumen"; grid-template-rows: auto 1fr; gap: .9rem; align-items: start; }
 .panel-calendario { grid-area: calendario; min-width: 0; }
 .columna-resumen { grid-area: resumen; }
