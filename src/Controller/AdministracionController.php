@@ -134,7 +134,7 @@ final readonly class AdministracionController
         return $this->respuesta($this->portada->consultarAdministracion());
     }
 
-    #[Route('/portada/secciones/{seccion}', requirements: ['seccion' => 'hero|metodo|servicios|promociones|equipo|nosotras|identidad|solo_imagen'], methods: ['POST'])]
+    #[Route('/portada/secciones/{seccion}', requirements: ['seccion' => 'hero|metodo|servicios|promociones|equipo|nosotras|preguntas|identidad|solo_imagen'], methods: ['POST'])]
     public function guardarSeccionPortada(string $seccion, Request $peticion): JsonResponse
     {
         $usuario = $this->sesion->actual();

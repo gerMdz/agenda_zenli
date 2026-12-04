@@ -989,4 +989,120 @@ $interna->cargar([
 $conexion->executeStatement('UPDATE servicios_portada SET vigente = TRUE WHERE id = 101');
 fwrite(STDOUT, "PostgreSQL: promociones en turnos y vigencia de servicios/promociones verificadas.\n");
 
+// Plantilla editable de recordatorio WhatsApp
+verificar(
+    $interna->plantillaRecordatorio() === App\Administracion\AgendaAdministrativa::PLANTILLA_RECORDATORIO_INICIAL,
+    'La plantilla inicial de recordatorio debe coincidir con la constante por defecto.',
+);
+verificar(
+    ($interna->consultar('2099-06-26')['plantilla_recordatorio'] ?? null) === App\Administracion\AgendaAdministrativa::PLANTILLA_RECORDATORIO_INICIAL,
+    'consultar() debe incluir plantilla_recordatorio.',
+);
+$plantillaNueva = 'Hola {cliente}, te esperamos en Zenli el {dia} a las {hora} hs para {servicio} con {profesional}.';
+verificar(
+    $interna->guardarPlantillaRecordatorio($plantillaNueva, '101') === $plantillaNueva,
+    'guardarPlantillaRecordatorio() debe guardar y devolver la plantilla personalizada.',
+);
+verificar(
+    $interna->plantillaRecordatorio() === $plantillaNueva,
+    'plantillaRecordatorio() debe leer la plantilla persistida en politicas_reservas.',
+);
+try {
+    $interna->guardarPlantillaRecordatorio('abc', '101');
+    throw new RuntimeException('No debe aceptar plantillas demasiado cortas.');
+} catch (InvalidArgumentException) {
+}
+verificar(
+    $interna->guardarPlantillaRecordatorio('   ', '101') === App\Administracion\AgendaAdministrativa::PLANTILLA_RECORDATORIO_INICIAL,
+    'Guardar texto vacío debe restaurar la plantilla predeterminada.',
+);
+fwrite(STDOUT, "PostgreSQL: plantilla editable de recordatorio verificada.\n");
+
+// Historial rápido enriquecido en ClientesAgenda::ficha() y Resumen operativo con alcance por profesional
+$clientesAgenda = new App\Administracion\ClientesAgenda($conexion);
+$cuentaAdmin = ['id' => '101', 'admin' => true, 'profesional_id' => null];
+$clienteResumen = $clientesAgenda->guardar(null, ['nombre' => 'Cliente Resumen Operativo', 'telefono' => '+5492615000111'], $cuentaAdmin);
+$turnoResumen1 = $interna->cargar([
+    'cliente' => 'Cliente Resumen Operativo', 'cliente_id' => $clienteResumen, 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => ['101'], 'inicio' => '2099-11-04T10:00', 'duracion' => 60,
+    'sena_pagada' => true, 'sena_importe_centavos' => '1500000',
+    'promocion_id' => null, 'promocion_nombre' => 'Promo Invierno',
+], '101');
+$conexion->executeStatement("UPDATE turnos_administrativos SET asistencia = 'atendido' WHERE id = ?", [$turnoResumen1]);
+
+$turnoResumen2 = $interna->cargar([
+    'cliente' => 'Cliente Resumen Operativo', 'cliente_id' => $clienteResumen, 'servicio' => '102', 'espacio' => '102',
+    'profesionales' => ['102'], 'inicio' => '2099-11-11T10:00', 'duracion' => 45,
+    'sena_pagada' => false, 'sena_importe_centavos' => '1000000',
+], '101');
+$conexion->executeStatement("UPDATE turnos_administrativos SET asistencia = 'ausente' WHERE id = ?", [$turnoResumen2]);
+
+$turnoResumen3 = $interna->cargar([
+    'cliente' => 'Cliente Resumen Operativo', 'cliente_id' => $clienteResumen, 'servicio' => '101', 'espacio' => '102',
+    'profesionales' => ['101'], 'inicio' => '2099-11-18T10:00', 'duracion' => 60,
+], '101');
+$revR3 = (int) $conexion->fetchOne('SELECT revision FROM turnos_administrativos WHERE id = ?', [$turnoResumen3]);
+$interna->cancelar($turnoResumen3, '101', null, $revR3);
+
+$fichaEnriquecida = $clientesAgenda->ficha($clienteResumen, $cuentaAdmin);
+verificar(
+    $fichaEnriquecida['resumen']['total'] === 3
+    && $fichaEnriquecida['resumen']['atendidos'] === 1
+    && $fichaEnriquecida['resumen']['ausentes'] === 1
+    && $fichaEnriquecida['resumen']['cancelados'] === 1
+    && $fichaEnriquecida['resumen']['programados'] === 0,
+    'ClientesAgenda::ficha() debe calcular correctamente el resumen de turnos del cliente.',
+);
+$turnosFichaPorId = array_column($fichaEnriquecida['turnos'], null, 'id');
+verificar(
+    $turnosFichaPorId[$turnoResumen1]['promocion_nombre'] === 'Promo Invierno'
+    && $turnosFichaPorId[$turnoResumen1]['sena_pagada'] === true
+    && $turnosFichaPorId[$turnoResumen1]['sena_importe_centavos'] === 1500000
+    && $turnosFichaPorId[$turnoResumen1]['profesionales'] !== '',
+    'ClientesAgenda::ficha() debe incluir profesionales, promoción y seña en cada turno.',
+);
+
+$resumenGeneral = $interna->resumenOperativo('2099-11-01', '2099-11-30');
+verificar(
+    $resumenGeneral['totales']['total'] === 3
+    && $resumenGeneral['totales']['activos'] === 2
+    && $resumenGeneral['totales']['atendidos'] === 1
+    && $resumenGeneral['totales']['ausentes'] === 1
+    && $resumenGeneral['totales']['cancelados'] === 1
+    && $resumenGeneral['totales']['con_promocion'] === 1
+    && $resumenGeneral['totales']['senas_pagadas'] === 1
+    && $resumenGeneral['totales']['senas_pendientes'] === 1
+    && $resumenGeneral['totales']['sena_importe_pagado_centavos'] === 1500000
+    && $resumenGeneral['totales']['sena_importe_pendiente_centavos'] === 1000000
+    && $resumenGeneral['totales']['minutos_atendidos'] === 60
+    && $resumenGeneral['totales']['minutos_activos'] === 105
+    && count($resumenGeneral['por_servicio']) === 2
+    && count($resumenGeneral['por_promocion']) === 1
+    && $resumenGeneral['por_promocion'][0]['promocion'] === 'Promo Invierno'
+    && count($resumenGeneral['por_profesional']) === 2,
+    'resumenOperativo() general debe calcular totales, señas, promociones y desgloses con precisión.',
+);
+
+// Alcance estricto por profesional: aunque pase otro profesional en filtro, solo ve los suyos (incluyendo sus cancelados)
+$resumenPropio = $interna->resumenOperativo('2099-11-01', '2099-11-30', '101', '102');
+verificar(
+    $resumenPropio['alcance_propio'] === true
+    && $resumenPropio['profesional_id'] === '101'
+    && $resumenPropio['totales']['total'] === 2
+    && $resumenPropio['totales']['atendidos'] === 1
+    && $resumenPropio['totales']['cancelados'] === 1
+    && $resumenPropio['totales']['ausentes'] === 0
+    && count($resumenPropio['por_profesional']) === 1
+    && $resumenPropio['por_profesional'][0]['profesional_id'] === '101',
+    'resumenOperativo() para una profesional debe ignorar filtros ajenos y acotarse estrictamente a sus turnos.',
+);
+
+try {
+    $interna->resumenOperativo('2099-01-01', '2100-06-01');
+    throw new RuntimeException('No debe permitir períodos mayores a 366 días en el resumen operativo.');
+} catch (InvalidArgumentException) {
+}
+fwrite(STDOUT, "PostgreSQL: historial rápido enriquecido y resumen operativo verificados.\n");
+
+
 

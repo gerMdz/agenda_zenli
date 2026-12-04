@@ -98,6 +98,18 @@ const DEFINICIONES = [
     ],
   },
   {
+    id: 'preguntas',
+    visibilidadId: 'preguntas',
+    nombre: 'Preguntas frecuentes',
+    descripcion: 'Título y bajada opcional del bloque de preguntas y respuestas.',
+    admiteImagen: false,
+    enlaceGestion: { href: '#preguntas-frecuentes', texto: 'Gestionar preguntas' },
+    campos: [
+      { id: 'titulo', etiqueta: 'Título de la sección', defecto: 'Preguntas frecuentes', max: 100, tipo: 'text' },
+      { id: 'subtitulo', etiqueta: 'Texto introductorio (opcional)', defecto: '', max: 320, tipo: 'textarea', filas: 3, ayuda: 'Dejá vacío si preferís mostrar solo el título.' },
+    ],
+  },
+  {
     id: 'ubicacion',
     visibilidadId: 'ubicacion',
     nombre: 'Ubicación',
@@ -200,7 +212,7 @@ function resumenSeccion(definicion) {
     const t3 = actual.pilar_3_titulo || 'Energía'
     return `${t1} · ${t2} · ${t3}`
   }
-  if (definicion.id === 'servicios' || definicion.id === 'promociones' || definicion.id === 'equipo') {
+  if (definicion.id === 'servicios' || definicion.id === 'promociones' || definicion.id === 'equipo' || definicion.id === 'preguntas') {
     const titulo = actual.titulo || definicion.campos[0].defecto
     const sub = actual.subtitulo || ''
     return sub ? `${titulo} — ${sub}` : titulo

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LayoutAdministracion from './LayoutAdministracion.vue'
 import ClientesAgenda from './ClientesAgenda.vue'
+import ResumenOperativoAgenda from './ResumenOperativoAgenda.vue'
 import FichaClienteDialog from './FichaClienteDialog.vue'
 import ClavesAccesoAgenda from './ClavesAccesoAgenda.vue'
 import { admiteClavesAcceso } from './clavesAcceso.js'
@@ -13,9 +14,9 @@ import {
   guardarAlta, guardarCopia, leerAltas, leerCopia,
 } from './agendaSinConexion.js'
 import { agendaInstalada, solicitarInstalacionAgenda } from './instalacionAgenda.js'
-import { enlaceWhatsApp } from './formatoWhatsApp.js'
+import { armarMensajeRecordatorio, enlaceWhatsApp, PLANTILLA_RECORDATORIO_DEFECTO } from './formatoWhatsApp.js'
 import lotoUrl from './image/loto.svg?no-inline'
-import { generarDatosDemo, buscarTurnosDemo } from './demoAgenda.js'
+import { generarDatosDemo, buscarTurnosDemo, generarFichaDemo } from './demoAgenda.js'
 
 const modoDemo = ref(false)
 const datosRealesRespaldo = ref(null)
@@ -68,7 +69,7 @@ function actualizarSeccion() {
   }
   const seccion = window.location.hash.slice(1)
   if (seccion !== 'clientes') fichaId.value = null
-  if (seccion === 'mensajes' || seccion === 'clientes' || (usuario.value?.profesional_id && ['mis-horarios', 'horarios-no-disponibles'].includes(seccion))) {
+  if (seccion === 'mensajes' || seccion === 'clientes' || seccion === 'resumen' || (usuario.value?.profesional_id && ['mis-horarios', 'horarios-no-disponibles'].includes(seccion))) {
     seccionAgenda.value = seccion
     return
   }
@@ -232,8 +233,27 @@ const horaFinPrep = ref('')
 const bloqueoNuevo = ref({ profesional: '', fecha: '', todo_el_dia: false, hora_inicio: '', hora_fin: '' })
 const dialogoHojaDia = ref(null)
 const hojaDiaAbierta = ref(false)
-const dialogoConfirmarWA = ref(null)
-const turnoConfirmarWA = ref(null)
+const dialogoRecordatorio = ref(null)
+const turnoRecordatorio = ref(null)
+const textoRecordatorio = ref('')
+const confirmarNoContactar = ref(false)
+const editandoPlantilla = ref(false)
+const plantillaBorrador = ref('')
+const guardandoPlantilla = ref(false)
+const errorRecordatorio = ref('')
+const avisoRecordatorio = ref('')
+const dialogoHistorialRapido = ref(null)
+const historialRapido = ref(null)
+const cargandoHistorialRapido = ref(false)
+const errorHistorialRapido = ref('')
+const clienteHistorialNombre = ref('')
+const fechaHoraHistorial = new Intl.DateTimeFormat('es-AR', {
+  dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23', timeZone: zona,
+})
+const diaRecordatorio = new Intl.DateTimeFormat('es-AR', {
+  weekday: 'long', day: 'numeric', month: 'long', timeZone: zona,
+})
+const plantillaRecordatorio = computed(() => datos.value?.plantilla_recordatorio || PLANTILLA_RECORDATORIO_DEFECTO)
 
 function abrirHojaDelDia() {
   hojaDiaAbierta.value = true
@@ -244,20 +264,126 @@ function imprimirHojaDelDia() {
   window.print()
 }
 
-function accionarWhatsApp(turno, evento) {
-  if (turno?.cliente_no_contactar) {
-    if (evento) evento.preventDefault()
-    turnoConfirmarWA.value = turno
-    nextTick(() => dialogoConfirmarWA.value?.showModal())
+function mensajeRecordatorioTurno(turno, plantillaBase = plantillaRecordatorio.value) {
+  if (!turno) return ''
+  const instante = new Date(turno.inicio)
+  return armarMensajeRecordatorio(plantillaBase, {
+    cliente: turno.cliente ?? '',
+    servicio: turno.servicio ?? '',
+    dia: diaRecordatorio.format(instante),
+    hora: reloj.format(instante),
+    profesional: turno.profesionales ?? '',
+    promocion: turno.promocion_nombre ?? '',
+  })
+}
+
+function abrirRecordatorio(turno) {
+  if (!turno?.cliente_telefono || !enlaceWhatsApp(turno.cliente_telefono)) return
+  turnoRecordatorio.value = turno
+  textoRecordatorio.value = mensajeRecordatorioTurno(turno)
+  confirmarNoContactar.value = false
+  editandoPlantilla.value = false
+  plantillaBorrador.value = plantillaRecordatorio.value
+  errorRecordatorio.value = ''
+  avisoRecordatorio.value = ''
+  nextTick(() => dialogoRecordatorio.value?.showModal())
+}
+
+function cerrarRecordatorio() {
+  turnoRecordatorio.value = null
+  textoRecordatorio.value = ''
+  confirmarNoContactar.value = false
+  editandoPlantilla.value = false
+  errorRecordatorio.value = ''
+  avisoRecordatorio.value = ''
+}
+
+function restaurarTextoRecordatorio() {
+  if (!turnoRecordatorio.value) return
+  textoRecordatorio.value = mensajeRecordatorioTurno(turnoRecordatorio.value)
+  avisoRecordatorio.value = ''
+}
+
+function enviarRecordatorioWhatsApp() {
+  const turno = turnoRecordatorio.value
+  if (!turno) return
+  if (turno.cliente_no_contactar && !confirmarNoContactar.value) return
+  const mensaje = textoRecordatorio.value.trim()
+  const url = enlaceWhatsApp(turno.cliente_telefono, mensaje)
+  dialogoRecordatorio.value?.close()
+  if (url) window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+async function guardarPlantillaCentro() {
+  errorRecordatorio.value = ''
+  avisoRecordatorio.value = ''
+  const textoNuevo = plantillaBorrador.value
+  if (modoDemo.value) {
+    const final = textoNuevo.trim() || PLANTILLA_RECORDATORIO_DEFECTO
+    if (datos.value) datos.value.plantilla_recordatorio = final
+    plantillaBorrador.value = final
+    if (turnoRecordatorio.value) {
+      textoRecordatorio.value = mensajeRecordatorioTurno(turnoRecordatorio.value, final)
+    }
+    editandoPlantilla.value = false
+    avisoRecordatorio.value = 'Plantilla actualizada (modo demo).'
+    return
+  }
+  guardandoPlantilla.value = true
+  try {
+    const res = await api('/api/admin/agenda/recordatorio', 'PUT', { texto: textoNuevo })
+    const final = res.plantilla_recordatorio || PLANTILLA_RECORDATORIO_DEFECTO
+    if (datos.value) datos.value.plantilla_recordatorio = final
+    plantillaBorrador.value = final
+    if (turnoRecordatorio.value) {
+      textoRecordatorio.value = mensajeRecordatorioTurno(turnoRecordatorio.value, final)
+    }
+    editandoPlantilla.value = false
+    avisoRecordatorio.value = 'Plantilla del centro guardada y aplicada al mensaje.'
+  } catch (fallo) {
+    errorRecordatorio.value = fallo.message
+  } finally {
+    guardandoPlantilla.value = false
   }
 }
 
-function abrirWhatsAppConfirmado() {
-  if (!turnoConfirmarWA.value) return
-  const url = enlaceWhatsAppTurno(turnoConfirmarWA.value)
-  dialogoConfirmarWA.value?.close()
-  turnoConfirmarWA.value = null
-  if (url) window.open(url, '_blank', 'noopener,noreferrer')
+async function abrirHistorialRapido(turno) {
+  if (!turno?.cliente_id) return
+  clienteHistorialNombre.value = turno.cliente || ''
+  historialRapido.value = null
+  errorHistorialRapido.value = ''
+  cargandoHistorialRapido.value = true
+  await nextTick()
+  dialogoHistorialRapido.value?.showModal()
+  if (modoDemo.value) {
+    historialRapido.value = generarFichaDemo(datos.value?.turnos, turno.cliente_id)
+    cargandoHistorialRapido.value = false
+    return
+  }
+  try {
+    historialRapido.value = await api('/api/admin/agenda/clientes/' + turno.cliente_id)
+  } catch (fallo) {
+    errorHistorialRapido.value = fallo.message
+  } finally {
+    cargandoHistorialRapido.value = false
+  }
+}
+
+function cerrarHistorialRapido() {
+  historialRapido.value = null
+  errorHistorialRapido.value = ''
+  cargandoHistorialRapido.value = false
+  clienteHistorialNombre.value = ''
+}
+
+function abrirFichaDesdeHistorial(id) {
+  dialogoHistorialRapido.value?.close()
+  mostrarFicha(id)
+}
+
+function verTurnoDesdeHistorial(turno) {
+  dialogoHistorialRapido.value?.close()
+  abrirResultado(turno)
 }
 const nombreDia = new Intl.DateTimeFormat('es-AR', { weekday: 'short', timeZone: 'UTC' })
 const tituloMes = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -399,12 +525,7 @@ function horarioVisible(turno) {
 
 function enlaceWhatsAppTurno(turno) {
   if (!turno?.cliente_telefono) return null
-  const horaTexto = reloj.format(new Date(turno.inicio))
-  const diaTexto = new Intl.DateTimeFormat('es-AR', {
-    weekday: 'long', day: 'numeric', month: 'long', timeZone: zona,
-  }).format(diaUtc(turno.inicio.slice(0, 10)))
-  const mensaje = `Hola ${turno.cliente}, te recordamos tu turno en Zenli para ${turno.servicio} el ${diaTexto} a las ${horaTexto} hs. ¡Te esperamos!`
-  return enlaceWhatsApp(turno.cliente_telefono, mensaje)
+  return enlaceWhatsApp(turno.cliente_telefono, mensajeRecordatorioTurno(turno))
 }
 
 function turnosEnDia(dia) {
@@ -925,7 +1046,7 @@ async function mostrarCopia() {
     dialogo.value?.close()
     limpiarTurno()
   }
-  for (const modal of [dialogoDisponibilidad, dialogoBloqueo, dialogoMensaje, dialogoPreparacion, dialogoBusqueda, dialogoAsistencia, dialogoHojaDia, dialogoConfirmarWA]) modal.value?.close()
+  for (const modal of [dialogoDisponibilidad, dialogoBloqueo, dialogoMensaje, dialogoPreparacion, dialogoBusqueda, dialogoAsistencia, dialogoHojaDia, dialogoRecordatorio, dialogoHistorialRapido]) modal.value?.close()
   clearTimeout(vencimientoCopia)
   datos.value = null
   const muestra = await leerCopia().catch(() => null)
@@ -1655,6 +1776,8 @@ onMounted(() => {
       </section>
       <ClientesAgenda v-if="seccionAgenda === 'clientes' && !sinConexion && usuario" :api="api" :ficha-id="fichaId"
         @seleccionar="fichaId = $event" @ver-turno="abrirResultado" />
+      <ResumenOperativoAgenda v-if="seccionAgenda === 'resumen' && !sinConexion && usuario" :api="api" :usuario="usuario"
+        :modo-demo="modoDemo" :datos-demo="datos" />
       <HorariosPersonales v-if="esSeccionPersonal" :seccion="seccionAgenda" :consultar="api" />
       <h1 v-if="seccionAgenda === 'mensajes'">Mensajes privados</h1>
       <p v-if="error && !modalAbierto && !modoBloqueo && !mensajeAbierto && !preparacionEditada && !disponibilidadAbierta && !buscandoTurnos && !turnoAsistencia && !confirmandoBorrado" role="alert">{{ error }}</p>
@@ -1808,18 +1931,18 @@ onMounted(() => {
                 </small>
 
                 <small v-if="turno.asistencia" class="asistencia" :class="turno.asistencia">{{ estadosAsistencia[turno.asistencia] }}</small>
+                <button v-if="!sinConexion && turno.cliente_id" type="button" class="secundario boton-historial-rapido" :disabled="ocupado" @click="abrirHistorialRapido(turno)">Historial</button>
                 <button v-if="!sinConexion && turno.cliente_id" type="button" class="secundario" :disabled="ocupado" @click="mostrarFicha(turno.cliente_id)">Ver ficha</button>
-                <a v-if="!sinConexion && turno.cliente_telefono && enlaceWhatsAppTurno(turno)"
-                   :href="turno.cliente_no_contactar ? '#' : enlaceWhatsAppTurno(turno)"
-                   :target="turno.cliente_no_contactar ? undefined : '_blank'"
-                   rel="noopener noreferrer"
-                   class="boton-wa-turno"
-                   :class="{ 'boton-wa-turno--precaucion': turno.cliente_no_contactar }"
-                   :title="turno.cliente_no_contactar ? 'Precaución: El cliente solicitó NO ser contactado' : 'Enviar recordatorio por WhatsApp'"
-                   @click="accionarWhatsApp(turno, $event)">
-                  <span class="icono-wa" aria-hidden="true">💬</span> WhatsApp
+                <button v-if="!sinConexion && turno.cliente_telefono && enlaceWhatsApp(turno.cliente_telefono)"
+                        type="button"
+                        class="boton-wa-turno"
+                        :class="{ 'boton-wa-turno--precaucion': turno.cliente_no_contactar }"
+                        :title="turno.cliente_no_contactar ? 'Precaución: El cliente solicitó NO ser contactado' : 'Preparar y enviar recordatorio por WhatsApp'"
+                        :disabled="ocupado"
+                        @click="abrirRecordatorio(turno)">
+                  <span class="icono-wa" aria-hidden="true">💬</span> Recordar
                   <span v-if="turno.cliente_no_contactar" class="alerta-wa-no-contactar" aria-hidden="true">⚠</span>
-                </a>
+                </button>
                 <!-- Para habilitar llamadas directas en el futuro, descomentar la siguiente línea:
                 <a v-if="!sinConexion && turno.cliente_telefono" :href="'tel:' + turno.cliente_telefono" class="boton-telefono-turno" title="Llamar al cliente">Llamar</a>
                 -->
@@ -1906,20 +2029,20 @@ onMounted(() => {
                   <small class="asistencia" :class="turno.asistencia">{{ estadosAsistencia[turno.asistencia] }}</small>
                 </div>
                 <div class="acciones">
-                  <a v-if="turno.cliente_telefono && enlaceWhatsAppTurno(turno)"
-                     :href="turno.cliente_no_contactar ? '#' : enlaceWhatsAppTurno(turno)"
-                     :target="turno.cliente_no_contactar ? undefined : '_blank'"
-                     rel="noopener noreferrer"
-                     class="boton-wa-turno"
-                     :class="{ 'boton-wa-turno--precaucion': turno.cliente_no_contactar }"
-                     :title="turno.cliente_no_contactar ? 'Precaución: El cliente solicitó NO ser contactado' : 'Enviar recordatorio por WhatsApp'"
-                     @click="accionarWhatsApp(turno, $event)">
-                    <span class="icono-wa" aria-hidden="true">💬</span> WhatsApp
+                  <button v-if="turno.cliente_telefono && enlaceWhatsApp(turno.cliente_telefono)"
+                          type="button"
+                          class="boton-wa-turno"
+                          :class="{ 'boton-wa-turno--precaucion': turno.cliente_no_contactar }"
+                          :title="turno.cliente_no_contactar ? 'Precaución: El cliente solicitó NO ser contactado' : 'Preparar y enviar recordatorio por WhatsApp'"
+                          :disabled="ocupado"
+                          @click="abrirRecordatorio(turno)">
+                    <span class="icono-wa" aria-hidden="true">💬</span> Recordar
                     <span v-if="turno.cliente_no_contactar" class="alerta-wa-no-contactar" aria-hidden="true">⚠</span>
-                  </a>
+                  </button>
                   <!-- Para habilitar llamadas directas en el futuro, descomentar la siguiente línea:
                   <a v-if="turno.cliente_telefono" :href="'tel:' + turno.cliente_telefono" class="boton-telefono-turno" title="Llamar al cliente">Llamar</a>
                   -->
+                  <button v-if="turno.cliente_id" type="button" class="secundario" :disabled="ocupado" @click="abrirHistorialRapido(turno)">Historial</button>
                   <button v-if="turno.cliente_id" type="button" class="secundario" :disabled="ocupado" @click="mostrarFicha(turno.cliente_id)">Ver ficha</button>
                   <button type="button" class="secundario" :disabled="ocupado" @click="abrirResultado(turno)">Ver turno</button>
                 </div>
@@ -2363,25 +2486,126 @@ onMounted(() => {
           </article>
         </dialog>
 
-        <dialog ref="dialogoConfirmarWA" class="modal-confirmar-wa" aria-labelledby="titulo-confirmar-wa" @close="turnoConfirmarWA = null" @cancel="turnoConfirmarWA = null">
-          <div class="caja-confirmar-wa">
-            <div class="icono-alerta-wa" aria-hidden="true">🚫</div>
-            <h3 id="titulo-confirmar-wa">Atención: Cliente no contactable</h3>
-            <p class="advertencia-wa">
-              El cliente <strong>{{ turnoConfirmarWA?.cliente }}</strong> solicitó explícitamente <em>NO ser contactado</em> por ningún medio.
-            </p>
-            <p class="detalle-advertencia-wa">
-              Para evitar enviar mensajes o recordatorios por error, se requiere confirmación consciente. ¿Realmente necesitás abrir WhatsApp para este cliente?
-            </p>
-            <div class="acciones-modal-wa">
-              <button type="button" class="boton-formulario boton-formulario--cancelar" autofocus @click="dialogoConfirmarWA.close()">
-                Cancelar (No contactar)
-              </button>
-              <button type="button" class="boton-forzar-wa" @click="abrirWhatsAppConfirmado">
-                Sí, abrir WhatsApp de todos modos
-              </button>
+        <dialog ref="dialogoRecordatorio" class="modal-recordatorio" aria-labelledby="titulo-recordatorio-wa"
+          @close="cerrarRecordatorio" @cancel="guardandoPlantilla && $event.preventDefault()">
+          <template v-if="turnoRecordatorio">
+            <div class="barra">
+              <h2 id="titulo-recordatorio-wa">Recordar turno por WhatsApp</h2>
+              <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="guardandoPlantilla" @click="dialogoRecordatorio.close()">Cerrar</button>
             </div>
+            <p class="resumen-turno-recordatorio">
+              <strong>{{ turnoRecordatorio.cliente }}</strong>
+              <span>· {{ turnoRecordatorio.cliente_telefono }}</span>
+              <span>· {{ turnoRecordatorio.servicio }} ({{ horarioVisible(turnoRecordatorio) }})</span>
+            </p>
+            <div v-if="turnoRecordatorio.cliente_no_contactar" class="alerta-recordatorio-no-contactar" role="alert">
+              <p><strong>🚫 Atención: este cliente solicitó NO ser contactado.</strong></p>
+              <p>Para evitar enviar recordatorios por error, confirmá explícitamente si realmente necesitás escribirle.</p>
+              <label class="opcion-confirmar-no-contactar">
+                <input v-model="confirmarNoContactar" type="checkbox">
+                <span>Confirmo que necesito abrir WhatsApp para este cliente de todos modos.</span>
+              </label>
+            </div>
+            <p v-if="errorRecordatorio" role="alert">{{ errorRecordatorio }}</p>
+            <p v-if="avisoRecordatorio" class="aviso-recordatorio-ok" role="status">{{ avisoRecordatorio }}</p>
+            <form class="form-recordatorio" @submit.prevent="enviarRecordatorioWhatsApp">
+              <label>
+                Mensaje precargado (podés editarlo libremente antes de abrir WhatsApp)
+                <textarea v-model="textoRecordatorio" rows="4" maxlength="1200" required :disabled="guardandoPlantilla"></textarea>
+              </label>
+              <div class="acciones-recordatorio">
+                <button type="button" class="secundario" :disabled="guardandoPlantilla" @click="restaurarTextoRecordatorio">Restaurar texto</button>
+                <div class="acciones">
+                  <button type="button" class="boton-formulario boton-formulario--cancelar" :disabled="guardandoPlantilla" @click="dialogoRecordatorio.close()">Cancelar</button>
+                  <button type="submit" class="boton-wa-enviar" :disabled="guardandoPlantilla || !textoRecordatorio.trim() || (turnoRecordatorio.cliente_no_contactar && !confirmarNoContactar)">
+                    💬 Abrir WhatsApp
+                  </button>
+                </div>
+              </div>
+            </form>
+            <div v-if="usuario.admin" class="bloque-plantilla-centro">
+              <button type="button" class="secundario boton-toggle-plantilla" :disabled="guardandoPlantilla" @click="editandoPlantilla = !editandoPlantilla">
+                {{ editandoPlantilla ? 'Ocultar plantilla predeterminada' : '✏️ Editar texto predeterminado del centro' }}
+              </button>
+              <form v-if="editandoPlantilla" class="form-plantilla-centro" @submit.prevent="guardarPlantillaCentro">
+                <label>
+                  Plantilla predeterminada para todos los recordatorios
+                  <textarea v-model="plantillaBorrador" rows="3" maxlength="600" :disabled="guardandoPlantilla"></textarea>
+                </label>
+                <small class="variables-plantilla">
+                  Variables disponibles: <code>{cliente}</code>, <code>{servicio}</code>, <code>{dia}</code>, <code>{hora}</code>, <code>{profesional}</code>, <code>{promocion}</code>. Dejá vacío para restaurar el texto inicial.
+                </small>
+                <div class="acciones">
+                  <button type="submit" class="boton-formulario boton-formulario--guardar" :disabled="guardandoPlantilla">Guardar plantilla</button>
+                  <button type="button" class="secundario" :disabled="guardandoPlantilla" @click="plantillaBorrador = PLANTILLA_RECORDATORIO_DEFECTO">Usar texto inicial</button>
+                </div>
+              </form>
+            </div>
+          </template>
+        </dialog>
+
+        <dialog ref="dialogoHistorialRapido" class="modal-historial-rapido" aria-labelledby="titulo-historial-rapido"
+          @close="cerrarHistorialRapido">
+          <div class="barra">
+            <h2 id="titulo-historial-rapido">
+              Historial rápido · {{ historialRapido?.cliente?.nombre || clienteHistorialNombre }}
+              <span v-if="historialRapido?.cliente?.no_contactar" class="badge-no-contactar">🚫 No contactar</span>
+            </h2>
+            <button type="button" class="boton-formulario boton-formulario--cancelar" @click="dialogoHistorialRapido.close()">Cerrar</button>
           </div>
+          <p v-if="cargandoHistorialRapido" role="status">Cargando historial…</p>
+          <p v-else-if="errorHistorialRapido" role="alert">{{ errorHistorialRapido }}</p>
+          <template v-else-if="historialRapido">
+            <p v-if="historialRapido.cliente.telefono || historialRapido.cliente.email" class="contacto-rapido">
+              <span v-if="historialRapido.cliente.telefono">📞 {{ historialRapido.cliente.telefono }}</span>
+              <span v-if="historialRapido.cliente.email">✉️ {{ historialRapido.cliente.email }}</span>
+            </p>
+            <div v-if="historialRapido.resumen" class="resumen-rapido-pildoras">
+              <span class="pildora-rapida"><strong>{{ historialRapido.resumen.total }}</strong> {{ historialRapido.resumen.total === 1 ? 'turno' : 'turnos' }}</span>
+              <span v-if="historialRapido.resumen.atendidos" class="pildora-rapida pildora-rapida--atendido"><strong>{{ historialRapido.resumen.atendidos }}</strong> {{ historialRapido.resumen.atendidos === 1 ? 'atendido' : 'atendidos' }}</span>
+              <span v-if="historialRapido.resumen.programados" class="pildora-rapida"><strong>{{ historialRapido.resumen.programados }}</strong> {{ historialRapido.resumen.programados === 1 ? 'programado' : 'programados' }}</span>
+              <span v-if="historialRapido.resumen.ausentes" class="pildora-rapida pildora-rapida--ausente"><strong>{{ historialRapido.resumen.ausentes }}</strong> {{ historialRapido.resumen.ausentes === 1 ? 'ausente' : 'ausentes' }}</span>
+              <span v-if="historialRapido.resumen.cancelados" class="pildora-rapida"><strong>{{ historialRapido.resumen.cancelados }}</strong> {{ historialRapido.resumen.cancelados === 1 ? 'cancelado' : 'cancelados' }}</span>
+            </div>
+
+            <section class="bloque-historial-rapido">
+              <h3>Últimas observaciones</h3>
+              <p v-if="!historialRapido.observaciones.length" class="texto-suave-modal">Sin observaciones cargadas.</p>
+              <ul v-else class="lista-notas-rapidas">
+                <li v-for="nota in historialRapido.observaciones.slice(0, 3)" :key="nota.id">
+                  <small>{{ fechaHoraHistorial.format(new Date(nota.creado_en)) }}</small>
+                  <p>{{ nota.texto }}</p>
+                </li>
+              </ul>
+              <small v-if="historialRapido.observaciones.length > 3">Hay {{ historialRapido.observaciones.length - 3 }} observaciones más en la ficha completa.</small>
+            </section>
+
+            <section class="bloque-historial-rapido">
+              <h3>Últimos turnos</h3>
+              <p v-if="!historialRapido.turnos.length" class="texto-suave-modal">Sin turnos vinculados.</p>
+              <ul v-else class="lista-turnos-rapidos">
+                <li v-for="item in historialRapido.turnos.slice(0, 6)" :key="item.id">
+                  <div>
+                    <strong>{{ item.servicio }}</strong>
+                    <span v-if="item.promocion_nombre" class="badge-promocion">🏷️ {{ item.promocion_nombre }}</span>
+                    <small>
+                      {{ fechaHoraHistorial.format(new Date(item.inicio)) }} · {{ item.cancelado_en ? 'Cancelado' : (estadosAsistencia[item.asistencia] ?? item.asistencia) }}
+                      <template v-if="item.profesionales"> · {{ item.profesionales }}</template>
+                    </small>
+                    <small v-if="!item.cancelado_en && (item.sena_pagada || item.sena_importe_centavos != null)">
+                      Seña: {{ item.sena_pagada ? 'pagada' : 'pendiente' }}<template v-if="item.sena_importe_centavos != null"> · $ {{ importeVisible(item.sena_importe_centavos) }}</template>
+                    </small>
+                  </div>
+                  <button v-if="!item.cancelado_en && !modoDemo" type="button" class="secundario" @click="verTurnoDesdeHistorial(item)">Ver turno</button>
+                </li>
+              </ul>
+            </section>
+
+            <div class="acciones-historial-rapido">
+              <button v-if="!modoDemo" type="button" class="secundario" @click="abrirFichaDesdeHistorial(historialRapido.cliente.id)">Abrir ficha completa →</button>
+              <button type="button" class="boton-formulario boton-formulario--cancelar" @click="dialogoHistorialRapido.close()">Cerrar</button>
+            </div>
+          </template>
         </dialog>
       </template>
     </main>
@@ -3109,5 +3333,123 @@ dialog form { margin-top: .7rem; }
   background: #8f631e;
   border-color: #8f631e;
   color: #fffdfa;
+}
+.boton-wa-turno { cursor: pointer; }
+.boton-historial-rapido { padding: .24rem .55rem; font-size: .82rem; }
+.modal-recordatorio, .modal-historial-rapido {
+  width: min(38rem, calc(100% - 1.5rem));
+  max-height: 90dvh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 1.25rem;
+  border: 1px solid #d9cca9;
+  border-radius: .85rem;
+  background: #fffaf1;
+  color: #15372a;
+}
+.modal-recordatorio::backdrop, .modal-historial-rapido::backdrop { background: #071b13a8; }
+.resumen-turno-recordatorio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem .5rem;
+  padding: .55rem .75rem;
+  border-radius: .45rem;
+  background: #f5eee0;
+  font-size: .88rem;
+  margin-block: .5rem .8rem;
+}
+.alerta-recordatorio-no-contactar {
+  background: #fdf0ed;
+  border: 1px solid #e4978e;
+  border-left: 4px solid #c63e30;
+  color: #7d1d14;
+  border-radius: .45rem;
+  padding: .75rem .9rem;
+  margin-bottom: .8rem;
+  display: grid;
+  gap: .4rem;
+}
+.alerta-recordatorio-no-contactar p { margin: 0; font-size: .88rem; }
+.opcion-confirmar-no-contactar {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  font-weight: 700;
+  font-size: .86rem;
+  color: #6b160e;
+  cursor: pointer;
+}
+.aviso-recordatorio-ok {
+  background: #e3f2e7;
+  color: #154229;
+  border: 1px solid #b7d8c0;
+  border-radius: .4rem;
+  padding: .5rem .7rem;
+  font-size: .86rem;
+}
+.form-recordatorio textarea, .form-plantilla-centro textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.acciones-recordatorio {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem;
+}
+.boton-wa-enviar {
+  background: #25d366;
+  border-color: #1ebe5d;
+  color: #072a15;
+  font-weight: 700;
+  cursor: pointer;
+}
+.boton-wa-enviar:hover:not(:disabled) { background: #20ba59; color: #000; }
+.bloque-plantilla-centro {
+  margin-top: 1rem;
+  padding-top: .85rem;
+  border-top: 1px solid #e4dac3;
+  display: grid;
+  gap: .65rem;
+}
+.boton-toggle-plantilla { font-size: .84rem; padding: .4rem .65rem; }
+.form-plantilla-centro {
+  background: #f8f2e4;
+  border: 1px solid #e4dac3;
+  border-radius: .55rem;
+  padding: .8rem;
+}
+.variables-plantilla { color: #526255; font-size: .8rem; line-height: 1.4; }
+.variables-plantilla code { background: #ece3cf; padding: .08rem .3rem; border-radius: .25rem; color: #15372a; }
+.contacto-rapido { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; margin: .4rem 0 .7rem; font-size: .88rem; color: #364e41; }
+.resumen-rapido-pildoras { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .9rem; }
+.pildora-rapida { display: inline-flex; align-items: center; gap: .25rem; padding: .2rem .55rem; border-radius: 2rem; border: 1px solid #dcd1ba; background: #f7f1e3; color: #2a4638; font-size: .82rem; }
+.pildora-rapida--atendido { background: #e3f2e7; border-color: #b7d8c0; color: #154229; }
+.pildora-rapida--ausente { background: #fbe9e6; border-color: #e9c0b9; color: #7e261c; }
+.bloque-historial-rapido { margin-bottom: .95rem; }
+.bloque-historial-rapido h3 { margin: 0 0 .45rem; font-family: Georgia, serif; font-size: 1rem; color: #15372a; }
+.texto-suave-modal { margin: 0; color: #526255; font-size: .86rem; }
+.lista-notas-rapidas, .lista-turnos-rapidos { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; }
+.lista-notas-rapidas li { padding: .5rem .65rem; background: #f8f3e6; border: 1px solid #e6dcc6; border-radius: .45rem; }
+.lista-notas-rapidas p { margin: .2rem 0 0; white-space: pre-wrap; font-size: .88rem; }
+.lista-notas-rapidas small, .lista-turnos-rapidos small { display: block; color: #526255; font-size: .8rem; }
+.lista-turnos-rapidos li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem .65rem;
+  background: #fffdf8;
+  border: 1px solid #e6dcc6;
+  border-radius: .45rem;
+}
+.acciones-historial-rapido {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem;
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px solid #e4dac3;
 }
 </style>

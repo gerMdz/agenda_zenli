@@ -15,7 +15,7 @@ final readonly class ConfiguracionPortadaRepository
 
     public function consultar(): array
     {
-        return $this->entidades->createQuery('SELECT p.telefono AS telefono, p.imagenVersion AS imagen_version, p.instagram AS instagram, p.facebook AS facebook, p.direccion AS direccion, p.horarios AS horarios, p.soloImagen AS solo_imagen, p.heroVisible AS hero_visible, p.metodoVisible AS metodo_visible, p.serviciosVisible AS servicios_visible, p.promocionesVisible AS promociones_visible, p.equipoVisible AS equipo_visible, p.nosotrasVisible AS nosotras_visible, p.ubicacionVisible AS ubicacion_visible, p.horariosVisible AS horarios_visible, p.consultasVisible AS consultas_visible, p.seccionesContenido AS secciones_contenido FROM App\Entity\ConfiguracionPortada p WHERE p.id = 1')->getOneOrNullResult() ?? [];
+        return $this->entidades->createQuery('SELECT p.telefono AS telefono, p.imagenVersion AS imagen_version, p.instagram AS instagram, p.facebook AS facebook, p.direccion AS direccion, p.horarios AS horarios, p.soloImagen AS solo_imagen, p.heroVisible AS hero_visible, p.metodoVisible AS metodo_visible, p.serviciosVisible AS servicios_visible, p.promocionesVisible AS promociones_visible, p.equipoVisible AS equipo_visible, p.nosotrasVisible AS nosotras_visible, p.preguntasVisible AS preguntas_visible, p.ubicacionVisible AS ubicacion_visible, p.horariosVisible AS horarios_visible, p.consultasVisible AS consultas_visible, p.seccionesContenido AS secciones_contenido FROM App\Entity\ConfiguracionPortada p WHERE p.id = 1')->getOneOrNullResult() ?? [];
     }
 
     /** @return array<string, string> */

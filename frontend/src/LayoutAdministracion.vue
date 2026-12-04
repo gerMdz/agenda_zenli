@@ -34,6 +34,7 @@ const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso
               <a href="/admin/agenda#horarios-no-disponibles" :aria-current="seccion === 'horarios-no-disponibles' ? 'page' : undefined" @click="menuAbierto = false">Horarios no disponibles</a>
             </template>
             <a v-if="!soloAgenda" href="/admin/agenda#clientes" :aria-current="seccion === 'clientes' ? 'page' : undefined" @click="menuAbierto = false">Clientes</a>
+            <a v-if="!soloAgenda" href="/admin/agenda#resumen" :aria-current="seccion === 'resumen' ? 'page' : undefined" @click="menuAbierto = false">Resumen operativo</a>
             <a v-if="!soloAgenda" href="/admin/agenda#mensajes" :aria-current="seccion === 'mensajes' ? 'location' : undefined" @click="menuAbierto = false">Mensajes privados</a>
           </div>
           <div v-if="usuario.admin && !soloAgenda && grupoAgendaConfig" class="grupo-menu subgrupo-agenda">

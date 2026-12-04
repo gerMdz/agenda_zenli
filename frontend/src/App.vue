@@ -29,6 +29,7 @@ const SECCIONES_INICIALES = {
     boton: 'Escribinos',
     imagen: null,
   },
+  preguntas: { titulo: 'Preguntas frecuentes', subtitulo: '' },
   identidad: {
     subtitulo_marca: 'Centro de masajes',
     titulo_ubicacion: 'Ubicación',
@@ -52,6 +53,7 @@ const portadaCargada = ref(false)
 const redes = ref([])
 const servicios = ref([])
 const promociones = ref([])
+const preguntasFrecuentes = ref([])
 const visibilidad = ref({
   hero: true,
   metodo: true,
@@ -59,6 +61,7 @@ const visibilidad = ref({
   promociones: true,
   equipo: true,
   nosotras: true,
+  preguntas: true,
   ubicacion: true,
   horarios: true,
   consultas: true,
@@ -185,6 +188,12 @@ onMounted(async () => {
   } catch {
     // La portada sigue disponible si no se pueden cargar las promociones.
   }
+  try {
+    const respFaq = await fetch('/api/preguntas-frecuentes')
+    if (respFaq.ok) preguntasFrecuentes.value = (await respFaq.json()).preguntas
+  } catch {
+    // La portada sigue disponible si no se pueden cargar las preguntas frecuentes.
+  }
 })
 
 onBeforeUnmount(() => {
@@ -216,6 +225,7 @@ onBeforeUnmount(() => {
           <a v-if="visibilidad.promociones && promociones.length" href="#promociones">Promociones</a>
           <a v-if="visibilidad.metodo" href="#metodo">Método Zenli</a>
           <a v-if="visibilidad.nosotras" href="#nosotras">Nosotras</a>
+          <a v-if="visibilidad.preguntas && preguntasFrecuentes.length" href="#preguntas-frecuentes">Preguntas</a>
           <a v-if="visibilidad.ubicacion && direccion" href="#ubicacion">Ubicación</a>
         </nav>
         <a v-if="visibilidad.consultas" class="boton-dorado contacto-cabecera" :href="enlaceContacto" aria-label="Consultas por WhatsApp"><span class="etiqueta-contacto">Consultas por </span>WhatsApp</a>
@@ -358,6 +368,20 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <section v-if="visibilidad.preguntas && preguntasFrecuentes.length" id="preguntas-frecuentes" class="ancho faq-seccion" aria-labelledby="titulo-preguntas">
+        <div class="titulo-seccion">
+          <span class="loto" aria-hidden="true"><i></i></span>
+          <h2 id="titulo-preguntas">{{ secciones.preguntas.titulo }}</h2>
+          <p v-if="secciones.preguntas.subtitulo" class="bajada-seccion">{{ secciones.preguntas.subtitulo }}</p>
+        </div>
+        <div class="faq-lista">
+          <details v-for="item in preguntasFrecuentes" :key="item.id" class="faq-item">
+            <summary>{{ item.pregunta }}</summary>
+            <div class="faq-respuesta">{{ item.respuesta }}</div>
+          </details>
+        </div>
+      </section>
+
       <section v-if="(visibilidad.ubicacion && direccion) || (visibilidad.horarios && horarios) || visibilidad.consultas" class="ancho datos" aria-label="Ubicación, horarios y consultas">
         <div v-if="visibilidad.ubicacion && direccion" id="ubicacion">
           <h2>{{ secciones.identidad.titulo_ubicacion }}</h2>
@@ -376,6 +400,20 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </main>
+
+    <a
+      v-if="visibilidad.consultas && !modalAbierto"
+      class="whatsapp-flotante"
+      :href="enlaceContacto"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Consultar por WhatsApp"
+    >
+      <svg class="whatsapp-icono" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path fill="currentColor" d="M20.52 3.48A11.82 11.82 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.14 1.6 5.95L0 24l6.33-1.66a11.86 11.86 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42Zm-8.46 18.3h-.01a9.87 9.87 0 0 1-5.04-1.38l-.36-.21-3.76.99 1-3.66-.24-.38a9.84 9.84 0 0 1-1.51-5.24c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.87-9.88 9.87Zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.08-.8.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.31 1.27.49 1.7.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.42.25-.7.25-1.3.17-1.42-.07-.12-.27-.2-.57-.35Z"/>
+      </svg>
+      <span class="whatsapp-texto">WhatsApp</span>
+    </a>
 
     <footer class="pie"><div class="ancho">{{ secciones.identidad.pie }}</div></footer>
   </div>
@@ -486,6 +524,15 @@ nav a:hover { text-decoration: underline; color: var(--oro); }
 .nosotras p { margin: 0; }
 .nosotras-texto { white-space: pre-line; }
 .nosotras a { margin-left: auto; flex-shrink: 0; }
+.faq-seccion { padding-top: 2.8rem; }
+.faq-lista { max-width: 50rem; margin-inline: auto; display: grid; gap: .65rem; }
+.faq-item { border: 1px solid var(--borde); border-radius: .85rem; background: #fffaf0; overflow: hidden; box-shadow: 0 2px 8px #38281207; }
+.faq-item summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.2rem; cursor: pointer; font: 600 1.02rem/1.35 Georgia, serif; color: var(--verde-oscuro); }
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after { content: '+'; flex-shrink: 0; font-family: system-ui, sans-serif; font-size: 1.35rem; font-weight: 400; color: var(--oro-oscuro); line-height: 1; transition: transform .2s; }
+.faq-item[open] summary::after { content: '−'; }
+.faq-item summary:hover { background: #f8efdc; }
+.faq-respuesta { padding: 0 1.2rem 1.05rem; color: #344238; font-size: .95rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; border-top: 1px solid #efe4cc; padding-top: .85rem; }
 .datos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; padding-block: 2.4rem; }
 .datos h2 { margin: 0 0 .25rem; font: 700 1.18rem Georgia, serif; }
 .datos a { color: inherit; text-underline-offset: .2em; }
@@ -495,7 +542,10 @@ nav a:hover { text-decoration: underline; color: var(--oro); }
 .telefono { font-weight: 650; }
 .redes { display: flex; flex-wrap: wrap; gap: .35rem 1rem; padding: 0; margin: .5rem 0 0; list-style: none; }
 .pie { padding-block: 1.1rem; background: var(--verde-oscuro); color: #f4dfb2; font-size: .82rem; }
-a:focus-visible { outline: 2px solid #a87a2a; outline-offset: 4px; }
+.whatsapp-flotante { position: fixed; right: 1.1rem; bottom: calc(1.1rem + env(safe-area-inset-bottom, 0px)); z-index: 900; display: inline-flex; align-items: center; gap: .5rem; padding: .68rem 1rem; border-radius: 999px; border: 1px solid #e9bf68b8; background: #092b20f2; color: #fff8e7; font-size: .88rem; font-weight: 650; text-decoration: none; box-shadow: 0 6px 20px rgba(6, 27, 20, .32); backdrop-filter: blur(6px); transition: transform .15s, background .15s; }
+.whatsapp-flotante:hover { background: #104231; transform: translateY(-2px); }
+.whatsapp-icono { width: 1.25rem; height: 1.25rem; color: #e9bf68; flex-shrink: 0; }
+a:focus-visible, summary:focus-visible { outline: 2px solid #a87a2a; outline-offset: 4px; }
 
 @media (max-width: 55rem) {
   .cabecera-interior { flex-wrap: wrap; gap: .8rem 1rem; }
@@ -520,6 +570,10 @@ a:focus-visible { outline: 2px solid #a87a2a; outline-offset: 4px; }
   .nosotras-foto { width: 100%; max-height: 15rem; }
   .nosotras > .loto { display: none; }
   .nosotras a { margin-left: 0; }
+  .faq-item summary { padding: .85rem 1rem; font-size: .95rem; }
+  .faq-respuesta { padding: .75rem 1rem .95rem; font-size: .9rem; }
   .datos { grid-template-columns: 1fr; }
+  .pie { padding-bottom: 4.5rem; }
+  .whatsapp-flotante { right: .85rem; bottom: calc(.85rem + env(safe-area-inset-bottom, 0px)); padding: .62rem .88rem; font-size: .84rem; }
 }
 </style>

@@ -52,6 +52,9 @@ class ConfiguracionPortada
     #[ORM\Column(name: 'nosotras_visible', type: 'boolean')]
     public bool $nosotrasVisible;
 
+    #[ORM\Column(name: 'preguntas_visible', type: 'boolean')]
+    public bool $preguntasVisible;
+
     #[ORM\Column(name: 'ubicacion_visible', type: 'boolean')]
     public bool $ubicacionVisible;
 

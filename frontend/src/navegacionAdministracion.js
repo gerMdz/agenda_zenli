@@ -21,6 +21,7 @@ export const gruposMenu = [
       { id: 'servicios-portada', nombre: 'Servicios en el sitio' },
       { id: 'promociones', nombre: 'Promociones' },
       { id: 'equipo-portada', nombre: 'Equipo en el sitio' },
+      { id: 'preguntas-frecuentes', nombre: 'Preguntas frecuentes' },
     ],
   },
   {

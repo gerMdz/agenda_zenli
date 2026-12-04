@@ -56,7 +56,14 @@ final readonly class ClientesAgenda
             $parametros['profesional'] = $cuenta['profesional_id'];
         }
         $turnos = $this->conexion->fetchAllAssociative(<<<SQL
-            SELECT t.id::text AS id, t.servicio_nombre AS servicio, t.inicio, t.fin, t.asistencia, t.cancelado_en
+            SELECT t.id::text AS id, t.servicio_nombre AS servicio, t.inicio, t.fin, t.asistencia, t.cancelado_en,
+                   t.promocion_nombre, t.sena_pagada, t.sena_importe_centavos,
+                   COALESCE((
+                       SELECT string_agg(pr.nombre, ' · ' ORDER BY pr.nombre)
+                       FROM ocupaciones_profesionales op
+                       JOIN profesionales pr ON pr.id = op.profesional_id
+                       WHERE op.turno_admin_id = t.id
+                   ), '') AS profesionales
             FROM turnos_administrativos t WHERE t.cliente_id = :id $alcance
             ORDER BY t.inicio DESC, t.id DESC LIMIT 101
             SQL, $parametros);
@@ -66,15 +73,48 @@ final readonly class ClientesAgenda
             $cuenta['admin'] ? ['id' => $id] : ['id' => $id, 'autor' => $cuenta['id']],
         );
 
+        $recientes = array_slice($turnos, 0, 100);
+        $atendidos = 0;
+        $ausentes = 0;
+        $programados = 0;
+        $cancelados = 0;
+        $ultimoServicio = null;
+        $ultimaFecha = null;
+        $turnosFormateados = array_map(static function (array $turno) use (&$atendidos, &$ausentes, &$programados, &$cancelados, &$ultimoServicio, &$ultimaFecha): array {
+            $turno['inicio'] = (new DateTimeImmutable($turno['inicio']))->format(DATE_ATOM);
+            $turno['fin'] = (new DateTimeImmutable($turno['fin']))->format(DATE_ATOM);
+            $turno['sena_pagada'] = (bool) $turno['sena_pagada'];
+            $turno['sena_importe_centavos'] = $turno['sena_importe_centavos'] === null ? null : (int) $turno['sena_importe_centavos'];
+            if ($turno['cancelado_en'] !== null) {
+                $cancelados++;
+            } else {
+                if ($ultimoServicio === null) {
+                    $ultimoServicio = $turno['servicio'];
+                    $ultimaFecha = $turno['inicio'];
+                }
+                match ($turno['asistencia']) {
+                    'atendido' => $atendidos++,
+                    'ausente' => $ausentes++,
+                    default => $programados++,
+                };
+            }
+
+            return $turno;
+        }, $recientes);
+
         return [
             'cliente' => array_diff_key($cliente, ['creado_por' => true]),
             'editable' => self::editable($cliente, $cuenta),
-            'turnos' => array_map(static function (array $turno): array {
-                $turno['inicio'] = (new DateTimeImmutable($turno['inicio']))->format(DATE_ATOM);
-                $turno['fin'] = (new DateTimeImmutable($turno['fin']))->format(DATE_ATOM);
-
-                return $turno;
-            }, array_slice($turnos, 0, 100)),
+            'resumen' => [
+                'total' => count($turnosFormateados),
+                'atendidos' => $atendidos,
+                'ausentes' => $ausentes,
+                'programados' => $programados,
+                'cancelados' => $cancelados,
+                'ultimo_servicio' => $ultimoServicio,
+                'ultima_fecha' => $ultimaFecha,
+            ],
+            'turnos' => $turnosFormateados,
             'observaciones' => array_slice($notas, 0, 100),
             'mas_turnos' => count($turnos) > 100,
             'mas_observaciones' => count($notas) > 100,

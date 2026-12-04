@@ -153,7 +153,7 @@ fwrite(STDOUT, "Imágenes y lectura actualizada verificadas.\n");
 
 $conexion->executeStatement('CREATE TABLE usuarios (id BIGINT PRIMARY KEY)');
 $conexion->executeStatement('INSERT INTO usuarios VALUES (1)');
-foreach (['Version20261119000100', 'Version20261119000200', 'Version20261119000400', 'Version20261119000500', 'Version20261120000300', 'Version20261203000300', 'Version20261203000400'] as $nombre) {
+foreach (['Version20261119000100', 'Version20261119000200', 'Version20261119000400', 'Version20261119000500', 'Version20261120000300', 'Version20261203000300', 'Version20261203000400', 'Version20261204000100'] as $nombre) {
     require __DIR__.'/../migrations/'.$nombre.'.php';
     $clase = 'DoctrineMigrations\\'.$nombre;
     $migracion = new $clase($conexion, new NullLogger());

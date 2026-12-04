@@ -9,6 +9,7 @@ import AdministrarProfesionalesPortada from './AdministrarProfesionalesPortada.v
 import AuditoriaAdministracion from './AuditoriaAdministracion.vue'
 import ClavesAccesoAgenda from './ClavesAccesoAgenda.vue'
 import SeccionesPortadaAdministracion from './SeccionesPortadaAdministracion.vue'
+import PreguntasFrecuentesAdministracion from './PreguntasFrecuentesAdministracion.vue'
 import { grupoDeSeccion, secciones } from './navegacionAdministracion.js'
 import { formatearFechaHora, resumenAuditoria } from './formatoAuditoria.js'
 
@@ -70,6 +71,7 @@ const visibilidad = ref({
   promociones: true,
   equipo: true,
   nosotras: true,
+  preguntas: true,
   ubicacion: true,
   horarios: true,
   consultas: true,
@@ -1222,6 +1224,7 @@ onBeforeUnmount(() => {
       <div v-if="usuario?.admin" class="paneles">
         <PromocionesAdministracion v-if="seccionActiva.id === 'promociones'" :csrf="csrf" />
         <div v-if="seccionActiva.id === 'equipo-portada'" class="panel"><AdministrarProfesionalesPortada :csrf="csrf" @nombre-actualizado="ejecutar(recargarEquipo)" /></div>
+        <PreguntasFrecuentesAdministracion v-if="seccionActiva.id === 'preguntas-frecuentes'" :csrf="csrf" />
         <AuditoriaAdministracion v-if="seccionActiva.id === 'auditoria'" :csrf="csrf" />
         <section v-show="seccionActiva.id === 'portada'" class="panel" aria-labelledby="titulo-seccion-admin">
           <p v-if="resumenAuditoria(portadaAuditoria, true)" class="meta-auditoria">{{ resumenAuditoria(portadaAuditoria, true) }}</p>

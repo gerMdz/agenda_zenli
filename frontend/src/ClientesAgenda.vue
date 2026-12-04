@@ -200,10 +200,27 @@ function cambiarArchivo() {
         <template v-if="ficha.cliente.email"><dt>Correo</dt><dd>{{ ficha.cliente.email }}</dd></template>
       </dl>
       <h2>Historial de turnos</h2>
+      <div v-if="ficha.resumen && ficha.resumen.total > 0" class="resumen-ficha">
+        <span class="pildora-resumen"><strong>{{ ficha.resumen.total }}</strong> {{ ficha.resumen.total === 1 ? 'turno' : 'turnos' }}</span>
+        <span v-if="ficha.resumen.atendidos" class="pildora-resumen pildora-resumen--atendido"><strong>{{ ficha.resumen.atendidos }}</strong> {{ ficha.resumen.atendidos === 1 ? 'atendido' : 'atendidos' }}</span>
+        <span v-if="ficha.resumen.programados" class="pildora-resumen"><strong>{{ ficha.resumen.programados }}</strong> {{ ficha.resumen.programados === 1 ? 'programado' : 'programados' }}</span>
+        <span v-if="ficha.resumen.ausentes" class="pildora-resumen pildora-resumen--ausente"><strong>{{ ficha.resumen.ausentes }}</strong> {{ ficha.resumen.ausentes === 1 ? 'ausente' : 'ausentes' }}</span>
+        <span v-if="ficha.resumen.cancelados" class="pildora-resumen"><strong>{{ ficha.resumen.cancelados }}</strong> {{ ficha.resumen.cancelados === 1 ? 'cancelado' : 'cancelados' }}</span>
+      </div>
       <p v-if="!ficha.turnos.length">Todavía no hay turnos vinculados a esta ficha.</p>
       <ul v-else class="filas">
         <li v-for="turno in ficha.turnos" :key="turno.id">
-          <div><strong>{{ turno.servicio }}</strong><small>{{ fechaVisible(turno.inicio) }} · {{ turno.cancelado_en ? 'Cancelado' : estados[turno.asistencia] }}</small></div>
+          <div>
+            <strong>{{ turno.servicio }}</strong>
+            <span v-if="turno.promocion_nombre" class="badge-promo-ficha">🏷️ {{ turno.promocion_nombre }}</span>
+            <small>
+              {{ fechaVisible(turno.inicio) }} · {{ turno.cancelado_en ? 'Cancelado' : (estados[turno.asistencia] ?? turno.asistencia) }}
+              <template v-if="turno.profesionales"> · {{ turno.profesionales }}</template>
+            </small>
+            <small v-if="!turno.cancelado_en && (turno.sena_pagada || turno.sena_importe_centavos)">
+              Seña: {{ turno.sena_pagada ? 'pagada' : 'pendiente' }}<template v-if="turno.sena_importe_centavos"> · $ {{ (Number(turno.sena_importe_centavos) / 100).toLocaleString('es-AR', { minimumFractionDigits: Number(turno.sena_importe_centavos) % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 }) }}</template>
+            </small>
+          </div>
           <button v-if="!turno.cancelado_en" type="button" class="secundario" :disabled="ocupado" @click="emit('ver-turno', turno)">Ver turno</button>
         </li>
       </ul>
@@ -307,4 +324,9 @@ dialog::backdrop { background: #071b13a8; }
 .acciones-modal-wa { display: flex; flex-direction: column; gap: .6rem; margin-top: .5rem; }
 .boton-forzar-wa { background: transparent; border: 1px solid #d45b4e; color: #8a2016; padding: .5rem .8rem; font-size: .85rem; border-radius: .45rem; cursor: pointer; transition: background .15s; }
 .boton-forzar-wa:hover { background: #fbe6e3; }
+.resumen-ficha { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .4rem .8rem; }
+.pildora-resumen { display: inline-flex; align-items: center; gap: .25rem; padding: .22rem .55rem; border-radius: 2rem; border: 1px solid #dcd1ba; background: #f7f1e3; color: #2a4638; font-size: .82rem; }
+.pildora-resumen--atendido { background: #e3f2e7; border-color: #b7d8c0; color: #154229; }
+.pildora-resumen--ausente { background: #fbe9e6; border-color: #e9c0b9; color: #7e261c; }
+.badge-promo-ficha { display: inline-block; margin-left: .4rem; padding: .1rem .45rem; border-radius: .3rem; background: #faeccd; border: 1px solid #e2c580; color: #5c4110; font-size: .78rem; font-weight: 600; vertical-align: middle; }
 </style>

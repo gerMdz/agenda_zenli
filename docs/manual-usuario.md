@@ -59,14 +59,17 @@ Desde la Agenda también podés consultar estas instrucciones en **Menú de cuen
 - Al elegir un servicio, los **espacios** disponibles se filtran según las salas o boxes habilitados para ese servicio, y se muestra el tiempo de preparación previa/posterior si está configurado.
 - Podés editar o cancelar tus turnos individuales. Los turnos compartidos (**en equipo**) se muestran como solo lectura para profesionales y los gestiona Administración.
 
-### Asistencia, ficha del cliente y «No contactar»
+### Asistencia, historial rápido, recordatorio y «No contactar»
 - En cada tarjeta de turno podés ver la última observación de cabina, la fecha de la última visita y el estado de la seña.
-- Usá **Asistencia** para registrar si el turno está *Programado*, *Atendido*, *Ausente* o *Cancelado*.
-- Si la ficha del cliente tiene marcada la preferencia **🚫 No contactar**, el enlace de WhatsApp no se abre de forma directa: primero muestra una advertencia en rojo para evitar mensajes por error.
+- Tocá **Historial** en cualquier turno vinculado a una ficha para ver sin salir de la agenda el resumen de visitas, las últimas observaciones y los últimos turnos del cliente (con acceso directo a la ficha completa).
+- Tocá **💬 Recordar** para abrir el modal de recordatorio por WhatsApp: el texto viene precargado con día, hora y servicio, pero **podés editarlo libremente** antes de abrir WhatsApp o restaurarlo con un clic. Si tenés permiso de administración, desde el mismo modal también podés editar la **plantilla predeterminada del centro**.
+- Usá **Asistencia** para registrar si el turno está *Programado*, *Atendido* o *Ausente*.
+- Si la ficha del cliente tiene marcada la preferencia **🚫 No contactar**, el modal de recordatorio muestra una advertencia destacada en rojo y exige tildar confirmación consciente antes de habilitar el botón de WhatsApp.
 
 ### Consultar horarios, disponibilidad y bloqueos
 - **Disponibilidad:** muestra los huecos libres reales por espacio para una fecha (y opcionalmente un servicio), descontando turnos, preparaciones, bloqueos personales y bloqueos de mantenimiento del espacio.
-- **Mis horarios** y **Horarios no disponibles** (en el menú de cuenta): permiten consultar tus franjas habituales, excepciones por fecha y bloqueos cargados.
+- **Mis horarios** y **Horarios no disponibles** (en el menú lateral): permiten consultar tus franjas habituales, excepciones por fecha y bloqueos cargados.
+- **Resumen operativo (`/admin/agenda#resumen`):** vista de solo lectura e imprimible con totales de turnos activos, atendidos, programados, ausentes, cancelados, promociones y señas, y desgloses por servicio, profesional y promoción para la semana, el mes o el rango de fechas que elijas. Si ingresás como profesional sin administración, el resumen muestra únicamente tus propios turnos.
 
 ### Uso sin conexión (modo avión)
 - Al abrir la agenda con internet, el dispositivo guarda una copia local de los próximos días.
@@ -75,7 +78,7 @@ Desde la Agenda también podés consultar estas instrucciones en **Menú de cuen
 ### Hoja del día, Mensajes privados y Modo Demo
 - **Hoja del día:** abre una planilla diaria imprimible (o exportable a PDF) con horarios, clientes, teléfonos, señas, promociones aplicadas, avisos de «No contactar» y espacio para notas de gabinete.
 - **Mensajes privados:** bandeja interna entre integrantes del equipo; solo el remitente y el destinatario pueden leer cada mensaje.
-- **✨ Ver demo:** abre un entorno de práctica en memoria (identificado con un banner superior ámbar) para probar la agenda, la Hoja del día o el aviso de «No contactar» sin modificar datos reales.
+- **✨ Ver demo:** abre un entorno de práctica en memoria (identificado con un banner superior ámbar) para probar la agenda, el recordatorio editable, el historial rápido, el resumen operativo, la Hoja del día o el aviso de «No contactar» sin modificar datos reales.
 
 ---
 
@@ -88,6 +91,8 @@ Además de todo lo anterior, una cuenta con permiso de administración puede ges
 - **Toque en la grilla:** al tocar un hueco libre se abre **Nuevo turno** y, desde el mismo modal, podés alternar a **Horario no disponible** para bloquear una franja de una profesional sin bloquear el espacio.
 - **Equipos y turnos sin asignar:** al cargar o editar un turno podés dejarlo sin profesional asignada o marcar **Participa más de una profesional**; el selector filtra automáticamente a las profesionales habilitadas para el servicio elegido.
 - **Preparaciones y bloqueos en la grilla:** podés ajustar manualmente el bloque de **Prep. previa** o **Prep. posterior** de un turno, marcar/quitar **feriados** y quitar bloqueos de espacio o de profesional.
+- **Plantilla de recordatorio:** al tocar **💬 Recordar** en cualquier turno, podés desplegar **Editar texto predeterminado del centro** para personalizar el mensaje base con variables como `{cliente}`, `{servicio}`, `{dia}`, `{hora}`, `{profesional}` y `{promocion}`.
+- **Resumen operativo (`/admin/agenda#resumen`):** permite consultar los totales generales del centro o filtrar por una profesional específica, e imprimir el reporte.
 - **Historial del turno:** muestra la cronología de alta, cambios (incluida la promoción aplicada), señas, preparaciones y cancelaciones.
 
 ### Configuración del centro en `/admin`
@@ -101,9 +106,10 @@ Todos los formularios de alta y edición se abren en ventanas modales.
    - **Presentación web ampliada (`/admin#servicios-portada` y `/admin#promociones`):** lo que se muestra en el sitio público se edita sin acotar la agenda. En servicios podés cargar título comercial para la web (opcional, si queda vacío usa el nombre de agenda), subtítulo/enfoque breve, resumen de tarjeta, explicación «¿De qué se trata?», lista de beneficios (uno por línea), aclaraciones/recomendaciones, duración informada en la web, referencia de valor opcional e imagen. En promociones podés cargar nombre corto de agenda y, por separado para la web, título comercial, etiqueta destacada, texto de vigencia, descripción principal, detalle ampliado, condiciones e imagen.
    - **Portada y secciones (`/admin#portada`, en el bloque *Sitio web* del menú):** en una única lista ordenada tal como aparece el sitio público, cada bloque muestra si está **Visible** u **Oculto**, un resumen actual y sus botones **Ocultar / Mostrar** y **Editar** en ventana modal:
      - **Portada principal**, **Método Zenli**, **Nuestro espacio** y **Tarjeta de sitio bajado («Solo imagen»):** textos, imagen propia (o restauración de la imagen/textos originales).
-     - **Servicios**, **Promociones** y **Nuestro equipo:** título y texto introductorio de la sección, más un acceso directo para editar su contenido detallado.
+     - **Servicios**, **Promociones**, **Nuestro equipo** y **Preguntas frecuentes:** título y texto introductorio de la sección, más un acceso directo para editar su contenido detallado.
      - **Ubicación**, **Horarios** y **Consultas:** abren el modal de **Datos de contacto** (WhatsApp, dirección, horarios generales informativos y redes) enfocado en el campo elegido.
      - **Cabecera, títulos de contacto y pie:** subtítulo bajo la marca, títulos de los bloques de contacto y pie de página.
+   - **Preguntas frecuentes (`/admin#preguntas-frecuentes`):** creá, editá, reordená, ocultá o eliminá preguntas frecuentes que se muestran en formato desplegable en el sitio público (si no hay ninguna visible, la sección no aparece en la web).
 
 
 2. **Espacios (`/admin#espacios`):**

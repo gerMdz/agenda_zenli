@@ -173,6 +173,44 @@ final readonly class AgendaAdministrativaController
         return $this->respuesta(['guardado' => true]);
     }
 
+    #[Route('/recordatorio', methods: ['PUT'])]
+    public function guardarRecordatorio(Request $peticion): JsonResponse
+    {
+        try {
+            $datos = $peticion->toArray();
+            if (!array_key_exists('texto', $datos)) {
+                throw new InvalidArgumentException('Enviá el texto de la plantilla.');
+            }
+            $plantilla = $this->agenda->guardarPlantillaRecordatorio($datos['texto'], $this->sesion->actual()['id']);
+        } catch (JsonException) {
+            return $this->respuesta(['error' => 'Revisá el texto del recordatorio.'], 422);
+        } catch (InvalidArgumentException $error) {
+            return $this->respuesta(['error' => $error->getMessage()], 422);
+        }
+
+        return $this->respuesta(['plantilla_recordatorio' => $plantilla]);
+    }
+
+    #[Route('/resumen', methods: ['GET'])]
+    public function resumen(Request $peticion): JsonResponse
+    {
+        $usuario = $this->sesion->actual();
+        $filtroProf = $peticion->query->has('profesional') ? trim($peticion->query->getString('profesional')) : null;
+        if ($filtroProf === '') {
+            $filtroProf = null;
+        }
+        try {
+            return $this->respuesta($this->agenda->resumenOperativo(
+                $peticion->query->getString('desde'),
+                $peticion->query->getString('hasta'),
+                self::agendaPropia($usuario),
+                $filtroProf,
+            ));
+        } catch (InvalidArgumentException $error) {
+            return $this->respuesta(['error' => $error->getMessage()], 422);
+        }
+    }
+
     #[Route('/turnos', methods: ['POST'])]
     public function cargar(Request $peticion): JsonResponse
     {

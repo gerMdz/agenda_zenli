@@ -130,6 +130,7 @@ $agenda = [
     'GET /api/admin/agenda/clientes', 'POST /api/admin/agenda/clientes',
     'GET /api/admin/agenda/clientes/{id}', 'PUT /api/admin/agenda/clientes/{id}', 'DELETE /api/admin/agenda/clientes/{id}',
     'POST /api/admin/agenda/clientes/buscar', 'POST /api/admin/agenda/clientes/{id}/reactivar', 'POST /api/admin/agenda/clientes/{id}/observaciones',
+    'GET /api/admin/agenda/resumen',
     'GET /api/admin/agenda/mensajes', 'POST /api/admin/agenda/mensajes',
 ];
 $revisadas = 0;
@@ -364,6 +365,43 @@ verificar($admin->pedir('POST', '/api/admin/agenda/cuentas-profesionales', [
 $proOAuth = array_values(array_filter($listadoPros['profesionales'], static fn (array $p): bool => $p['email'] === 'pro.oauth@zenli.test'))[0] ?? null;
 verificar($proOAuth !== null && $proOAuth['permite_google'] === true && $proOAuth['permite_facebook'] === true, 'El listado de profesionales expone los flags de ingreso externo.');
 fwrite(STDOUT, "Opt-in administrativo y rutas base de OAuth verificados.\n");
+
+// Preguntas frecuentes, SEO local, plantilla de recordatorio y resumen operativo.
+verificar($anonima->pedir('GET', '/api/preguntas-frecuentes')[0] === 200, 'El listado público de preguntas frecuentes es accesible sin sesión.');
+verificar($anonima->pedir('GET', '/api/admin/preguntas-frecuentes')[0] === 401, 'La gestión de preguntas frecuentes exige sesión.');
+verificar($profesional->pedir('GET', '/api/admin/preguntas-frecuentes')[0] === 403, 'Una profesional sin administración no puede gestionar preguntas frecuentes.');
+[$estadoFaqAdmin, $datosFaqAdmin] = $admin->pedir('GET', '/api/admin/preguntas-frecuentes');
+verificar($estadoFaqAdmin === 200 && is_array($datosFaqAdmin['preguntas'] ?? null), 'Administración consulta preguntas frecuentes.');
+[$estadoFaqCrear, $datosFaqCrear] = $admin->pedir('POST', '/api/admin/preguntas-frecuentes', [
+    'pregunta' => '¿Cómo reservo?', 'respuesta' => 'Por WhatsApp.', 'visible' => true,
+]);
+$faqCreada = $datosFaqCrear['preguntas'][0] ?? null;
+verificar($estadoFaqCrear === 201 && !empty($faqCreada['id']), 'Administración crea una pregunta frecuente.');
+$respRobots = $kernel->handle(Symfony\Component\HttpFoundation\Request::create('/robots.txt', 'GET'));
+verificar($respRobots->getStatusCode() === 200 && str_contains((string) $respRobots->getContent(), 'Sitemap:'), 'robots.txt responde 200 con Sitemap.');
+$respSitemap = $kernel->handle(Symfony\Component\HttpFoundation\Request::create('/sitemap.xml', 'GET'));
+verificar($respSitemap->getStatusCode() === 200 && str_contains((string) $respSitemap->getContent(), '<urlset'), 'sitemap.xml responde 200 con urlset.');
+$respSeo = $kernel->handle(Symfony\Component\HttpFoundation\Request::create('/api/seo/metadatos', 'GET'));
+verificar(
+    $respSeo->getStatusCode() === 200
+    && str_contains((string) $respSeo->getContent(), 'HealthAndBeautyBusiness')
+    && str_contains((string) $respSeo->getContent(), 'FAQPage'),
+    'Los metadatos SEO incluyen HealthAndBeautyBusiness y FAQPage cuando hay preguntas visibles.',
+);
+verificar($admin->pedir('DELETE', '/api/admin/preguntas-frecuentes/'.$faqCreada['id'])[0] === 200, 'Administración elimina la pregunta frecuente de prueba.');
+
+verificar($anonima->pedir('PUT', '/api/admin/agenda/recordatorio', ['texto' => 'Hola {cliente}'])[0] === 401, 'La plantilla de recordatorio exige sesión.');
+verificar($profesional->pedir('PUT', '/api/admin/agenda/recordatorio', ['texto' => 'Hola {cliente}'])[0] === 403, 'Solo administración puede editar la plantilla del centro.');
+[$estadoRec, $datosRec] = $admin->pedir('PUT', '/api/admin/agenda/recordatorio', ['texto' => 'Hola {cliente}, te recordamos tu turno de {servicio} el {dia} a las {hora} hs.']);
+verificar($estadoRec === 200 && str_contains($datosRec['plantilla_recordatorio'] ?? '', 'te recordamos'), 'Administración guarda la plantilla de recordatorio.');
+verificar($admin->pedir('PUT', '/api/admin/agenda/recordatorio', ['texto' => ''])[0] === 200, 'Administración restaura la plantilla inicial.');
+
+verificar($anonima->pedir('GET', '/api/admin/agenda/resumen?desde=2099-07-01&hasta=2099-07-31')[0] === 401, 'El resumen operativo exige sesión.');
+[$estadoResAdmin, $datosResAdmin] = $admin->pedir('GET', '/api/admin/agenda/resumen?desde=2099-07-01&hasta=2099-07-31');
+verificar($estadoResAdmin === 200 && ($datosResAdmin['alcance_propio'] ?? null) === false, 'Administración consulta el resumen operativo general.');
+[$estadoResPro, $datosResPro] = $profesional->pedir('GET', '/api/admin/agenda/resumen?desde=2099-07-01&hasta=2099-07-31');
+verificar($estadoResPro === 200 && ($datosResPro['alcance_propio'] ?? null) === true, 'Una profesional consulta el resumen operativo acotado a sus propios turnos.');
+fwrite(STDOUT, "Permisos HTTP de preguntas frecuentes, SEO, plantilla de recordatorio y resumen operativo verificados.\n");
 
 // Una hora sin actividad cierra la sesión.
 $envejecer = static function (Cliente $cliente, int $segundos) use ($kernel): void {

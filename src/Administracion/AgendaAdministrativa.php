@@ -32,6 +32,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 final readonly class AgendaAdministrativa
 {
     private const POLITICA = 'preparacion_agenda_admin';
+    private const POLITICA_RECORDATORIO = 'recordatorio_whatsapp';
+    public const PLANTILLA_RECORDATORIO_INICIAL = 'Hola {cliente}, te recordamos tu turno en Zenli para {servicio} el {dia} a las {hora} hs. ¡Te esperamos!';
     private const ZONA = 'America/Argentina/Mendoza';
     private const INSTANTE = TransaccionEntidades::INSTANTE;
     private const AUDITORIA = 'Y-m-d H:i:s.uP';
@@ -236,6 +238,7 @@ final readonly class AgendaAdministrativa
                 "SELECT to_char(fecha, 'YYYY-MM-DD') FROM feriados_agenda WHERE activo AND fecha BETWEEN ? AND ? ORDER BY fecha",
                 [$dia->format('Y-m-d'), $ultimo->format('Y-m-d')],
             ),
+            'plantilla_recordatorio' => $this->plantillaRecordatorio(),
         ];
         if ($incluirOcupaciones) {
             $agenda['ocupaciones_espacios'] = $this->ocupacionesEspacios($periodo['desde'], $periodo['hasta']);
@@ -749,6 +752,272 @@ final readonly class AgendaAdministrativa
             $registro->actualizadoPor = $autor;
             $registro->actualizadoEn = new DateTimeImmutable();
         });
+    }
+
+    public function plantillaRecordatorio(): string
+    {
+        $politica = $this->entidades->createQuery('SELECT p.valor AS valor FROM App\Entity\PoliticaReserva p WHERE p.clave = :clave')
+            ->setParameter('clave', self::POLITICA_RECORDATORIO)->getOneOrNullResult()['valor'] ?? null;
+        $texto = is_array($politica) && is_string($politica['texto'] ?? null) ? trim($politica['texto']) : '';
+
+        return $texto !== '' ? $texto : self::PLANTILLA_RECORDATORIO_INICIAL;
+    }
+
+    public function guardarPlantillaRecordatorio(mixed $texto, ?string $autor = null): string
+    {
+        if (!is_string($texto) || str_contains($texto, "\0")) {
+            throw new InvalidArgumentException('Ingresá un texto válido para el recordatorio.');
+        }
+        $limpio = trim(str_replace("\r\n", "\n", $texto));
+        if ($limpio === '') {
+            $limpio = self::PLANTILLA_RECORDATORIO_INICIAL;
+        } elseif (mb_strlen($limpio) < 4 || mb_strlen($limpio) > 600) {
+            throw new InvalidArgumentException('La plantilla debe tener entre 4 y 600 caracteres (o quedar vacía para restaurar el texto inicial).');
+        }
+
+        TransaccionEntidades::ejecutar($this->entidades, function () use ($limpio, $autor): void {
+            $this->entidades->getConnection()->executeStatement('LOCK TABLE politicas_reservas IN SHARE ROW EXCLUSIVE MODE');
+            $registro = $this->entidades->createQuery('SELECT p FROM App\Entity\PoliticaReserva p WHERE p.clave = :clave')
+                ->setParameter('clave', self::POLITICA_RECORDATORIO)->setHint(Query::HINT_REFRESH, true)->getOneOrNullResult();
+            if ($registro === null) {
+                $registro = new PoliticaReserva();
+                $registro->clave = self::POLITICA_RECORDATORIO;
+                $this->entidades->persist($registro);
+            }
+            $registro->valor = ['texto' => $limpio];
+            $registro->actualizadoPor = $autor;
+            $registro->actualizadoEn = new DateTimeImmutable();
+        });
+
+        return $limpio;
+    }
+
+    public function resumenOperativo(string $desdeTexto, string $hastaTexto, ?string $propia = null, ?string $filtroProfesional = null): array
+    {
+        $desde = self::fecha($desdeTexto, 'Y-m-d');
+        $hasta = self::fecha($hastaTexto, 'Y-m-d');
+        if ($hasta < $desde || $hasta > $desde->modify('+365 days')) {
+            throw new InvalidArgumentException('El período del resumen debe tener entre 1 y 366 días.');
+        }
+        $profesionalFiltro = $propia ?? ($filtroProfesional !== null ? self::id($filtroProfesional) : null);
+
+        $conexion = $this->entidades->getConnection();
+        $parametros = [
+            'desde' => $desde->format(DATE_ATOM),
+            'hasta' => $hasta->modify('+1 day')->format(DATE_ATOM),
+        ];
+        $filtroSql = '';
+        if ($profesionalFiltro !== null) {
+            $parametros['profesional'] = $profesionalFiltro;
+            $filtroSql = <<<'SQL'
+                 AND (
+                    EXISTS (
+                        SELECT 1 FROM ocupaciones_profesionales op
+                        WHERE op.turno_admin_id = t.id AND op.profesional_id = :profesional
+                    )
+                    OR (t.cancelado_en IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM eventos_turnos_administrativos e
+                        CROSS JOIN LATERAL jsonb_array_elements_text(e.estado_anterior::jsonb -> 'profesionales') AS equipo(id)
+                        WHERE e.turno_id = t.id AND e.tipo = 'CANCELADO' AND equipo.id = :profesional
+                    ))
+                 )
+                SQL;
+        }
+
+        $filas = $conexion->fetchAllAssociative(<<<SQL
+            SELECT t.id::text AS id, t.servicio_nombre, t.promocion_nombre, t.inicio, t.fin,
+                   t.asistencia, t.cancelado_en, t.sena_pagada, t.sena_importe_centavos
+            FROM turnos_administrativos t
+            WHERE t.inicio >= :desde AND t.inicio < :hasta $filtroSql
+            ORDER BY t.inicio, t.id
+            SQL, $parametros);
+
+        $totales = [
+            'total' => 0,
+            'activos' => 0,
+            'atendidos' => 0,
+            'programados' => 0,
+            'ausentes' => 0,
+            'cancelados' => 0,
+            'con_promocion' => 0,
+            'senas_pagadas' => 0,
+            'senas_pendientes' => 0,
+            'sena_importe_pagado_centavos' => 0,
+            'sena_importe_pendiente_centavos' => 0,
+            'minutos_atendidos' => 0,
+            'minutos_activos' => 0,
+        ];
+        $porServicio = [];
+        $porPromocion = [];
+        $activosPorId = [];
+
+        foreach ($filas as $fila) {
+            $totales['total']++;
+            $servicio = $fila['servicio_nombre'];
+            if (!isset($porServicio[$servicio])) {
+                $porServicio[$servicio] = [
+                    'servicio' => $servicio,
+                    'total' => 0,
+                    'activos' => 0,
+                    'atendidos' => 0,
+                    'programados' => 0,
+                    'ausentes' => 0,
+                    'cancelados' => 0,
+                    'minutos_activos' => 0,
+                ];
+            }
+            $porServicio[$servicio]['total']++;
+
+            if ($fila['cancelado_en'] !== null) {
+                $totales['cancelados']++;
+                $porServicio[$servicio]['cancelados']++;
+                continue;
+            }
+
+            $minutos = max(0, (int) round(((new DateTimeImmutable($fila['fin']))->getTimestamp() - (new DateTimeImmutable($fila['inicio']))->getTimestamp()) / 60));
+            $asistencia = $fila['asistencia'];
+            $totales['activos']++;
+            $totales['minutos_activos'] += $minutos;
+            $porServicio[$servicio]['activos']++;
+            $porServicio[$servicio]['minutos_activos'] += $minutos;
+
+            if ($asistencia === 'atendido') {
+                $totales['atendidos']++;
+                $totales['minutos_atendidos'] += $minutos;
+                $porServicio[$servicio]['atendidos']++;
+            } elseif ($asistencia === 'ausente') {
+                $totales['ausentes']++;
+                $porServicio[$servicio]['ausentes']++;
+            } else {
+                $totales['programados']++;
+                $porServicio[$servicio]['programados']++;
+            }
+
+            $promo = is_string($fila['promocion_nombre']) ? trim($fila['promocion_nombre']) : '';
+            if ($promo !== '') {
+                $totales['con_promocion']++;
+                if (!isset($porPromocion[$promo])) {
+                    $porPromocion[$promo] = ['promocion' => $promo, 'cantidad' => 0, 'atendidos' => 0];
+                }
+                $porPromocion[$promo]['cantidad']++;
+                if ($asistencia === 'atendido') {
+                    $porPromocion[$promo]['atendidos']++;
+                }
+            }
+
+            $senaPagada = (bool) $fila['sena_pagada'];
+            $importe = $fila['sena_importe_centavos'] !== null ? (int) $fila['sena_importe_centavos'] : 0;
+            if ($senaPagada) {
+                $totales['senas_pagadas']++;
+                if ($importe > 0) {
+                    $totales['sena_importe_pagado_centavos'] += $importe;
+                }
+            } elseif ($importe > 0) {
+                $totales['senas_pendientes']++;
+                $totales['sena_importe_pendiente_centavos'] += $importe;
+            }
+
+            $activosPorId[$fila['id']] = ['asistencia' => $asistencia, 'minutos' => $minutos];
+        }
+
+        $porProfesional = [];
+        if ($activosPorId !== []) {
+            $idsActivos = array_keys($activosPorId);
+            $ocupaciones = $conexion->fetchAllAssociative(<<<'SQL'
+                SELECT op.turno_admin_id::text AS turno_id, p.id::text AS profesional_id, p.nombre
+                FROM ocupaciones_profesionales op
+                JOIN profesionales p ON p.id = op.profesional_id
+                WHERE op.turno_admin_id::text IN (?)
+                ORDER BY p.nombre, p.id
+                SQL, [$idsActivos], [ArrayParameterType::STRING]);
+
+            $turnosConProfesional = [];
+            foreach ($ocupaciones as $oc) {
+                $turnosConProfesional[$oc['turno_id']] = true;
+                if ($profesionalFiltro !== null && $oc['profesional_id'] !== $profesionalFiltro) {
+                    continue;
+                }
+                $pid = $oc['profesional_id'];
+                if (!isset($porProfesional[$pid])) {
+                    $porProfesional[$pid] = [
+                        'profesional_id' => $pid,
+                        'nombre' => $oc['nombre'],
+                        'activos' => 0,
+                        'atendidos' => 0,
+                        'programados' => 0,
+                        'ausentes' => 0,
+                        'minutos_activos' => 0,
+                    ];
+                }
+                $info = $activosPorId[$oc['turno_id']];
+                $porProfesional[$pid]['activos']++;
+                $porProfesional[$pid]['minutos_activos'] += $info['minutos'];
+                if ($info['asistencia'] === 'atendido') {
+                    $porProfesional[$pid]['atendidos']++;
+                } elseif ($info['asistencia'] === 'ausente') {
+                    $porProfesional[$pid]['ausentes']++;
+                } else {
+                    $porProfesional[$pid]['programados']++;
+                }
+            }
+
+            if ($profesionalFiltro === null) {
+                foreach ($activosPorId as $turnoId => $info) {
+                    if (isset($turnosConProfesional[$turnoId])) {
+                        continue;
+                    }
+                    if (!isset($porProfesional['sin_asignar'])) {
+                        $porProfesional['sin_asignar'] = [
+                            'profesional_id' => null,
+                            'nombre' => 'Sin asignar',
+                            'activos' => 0,
+                            'atendidos' => 0,
+                            'programados' => 0,
+                            'ausentes' => 0,
+                            'minutos_activos' => 0,
+                        ];
+                    }
+                    $porProfesional['sin_asignar']['activos']++;
+                    $porProfesional['sin_asignar']['minutos_activos'] += $info['minutos'];
+                    if ($info['asistencia'] === 'atendido') {
+                        $porProfesional['sin_asignar']['atendidos']++;
+                    } elseif ($info['asistencia'] === 'ausente') {
+                        $porProfesional['sin_asignar']['ausentes']++;
+                    } else {
+                        $porProfesional['sin_asignar']['programados']++;
+                    }
+                }
+            }
+        }
+
+        $listaServicios = array_values($porServicio);
+        usort($listaServicios, static fn (array $a, array $b): int => $b['activos'] <=> $a['activos'] ?: strcmp($a['servicio'], $b['servicio']));
+        $listaPromociones = array_values($porPromocion);
+        usort($listaPromociones, static fn (array $a, array $b): int => $b['cantidad'] <=> $a['cantidad'] ?: strcmp($a['promocion'], $b['promocion']));
+        $listaProfesionales = array_values($porProfesional);
+        usort($listaProfesionales, static fn (array $a, array $b): int => $b['activos'] <=> $a['activos'] ?: strcmp($a['nombre'], $b['nombre']));
+
+        $profesionalesFiltro = $this->consulta(
+            'SELECT p.id AS id, p.nombre AS nombre FROM App\Entity\Profesional p WHERE p.activa = true'
+            .($propia === null ? '' : ' AND p.id = :propia').' ORDER BY p.nombre, p.id',
+            [],
+            $propia,
+        );
+
+        return [
+            'desde' => $desde->format('Y-m-d'),
+            'hasta' => $hasta->format('Y-m-d'),
+            'profesional_id' => $profesionalFiltro,
+            'alcance_propio' => $propia !== null,
+            'profesionales_filtro' => array_map(static fn (array $p): array => [
+                'id' => (string) $p['id'],
+                'nombre' => $p['nombre'],
+            ], $profesionalesFiltro),
+            'totales' => $totales,
+            'por_servicio' => $listaServicios,
+            'por_promocion' => $listaPromociones,
+            'por_profesional' => $listaProfesionales,
+        ];
     }
 
     public function cargar(array $datos, string $autor, ?string $propia = null, ?string $editar = null): string

@@ -32,6 +32,25 @@ export function normalizarNumeroWhatsApp(telefono) {
   return limpio
 }
 
+export const PLANTILLA_RECORDATORIO_DEFECTO = 'Hola {cliente}, te recordamos tu turno en Zenli para {servicio} el {dia} a las {hora} hs. ¡Te esperamos!'
+
+export function armarMensajeRecordatorio(plantilla, contexto = {}) {
+  const base = (typeof plantilla === 'string' && plantilla.trim()) ? plantilla : PLANTILLA_RECORDATORIO_DEFECTO
+  const valores = {
+    '{cliente}': contexto.cliente ?? '',
+    '{servicio}': contexto.servicio ?? '',
+    '{dia}': contexto.dia ?? '',
+    '{hora}': contexto.hora ?? '',
+    '{profesional}': contexto.profesional ?? '',
+    '{promocion}': contexto.promocion ?? '',
+  }
+  let resultado = base
+  for (const [marca, valor] of Object.entries(valores)) {
+    resultado = resultado.split(marca).join(valor)
+  }
+  return resultado.replace(/[ \t]{2,}/g, ' ').trim()
+}
+
 export function enlaceWhatsApp(telefono, mensaje = '') {
   const numero = normalizarNumeroWhatsApp(telefono)
   if (!numero) return null

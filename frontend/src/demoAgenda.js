@@ -271,6 +271,7 @@ export function generarDatosDemo(fechaReferencia, usuario) {
     bloqueos_espacios: [],
     feriados: [],
     ocupaciones_espacios: [],
+    plantilla_recordatorio: 'Hola {cliente}, te recordamos tu turno en Zenli para {servicio} el {dia} a las {hora} hs. ¡Te esperamos!',
   }
 }
 
@@ -287,5 +288,149 @@ export function buscarTurnosDemo(turnos, query) {
   return {
     turnos: coincidentes,
     hay_mas: false,
+  }
+}
+
+export function generarFichaDemo(turnos, clienteId) {
+  const propios = (turnos ?? []).filter(t => !t.bloqueado && !t.esPreparacion && t.cliente_id === clienteId)
+  if (!propios.length) return null
+  const ref = propios[0]
+  const atendidos = propios.filter(t => t.asistencia === 'atendido').length
+  const ausentes = propios.filter(t => t.asistencia === 'ausente').length
+  const programados = propios.filter(t => !t.asistencia || t.asistencia === 'programado').length
+  return {
+    cliente: {
+      id: clienteId,
+      nombre: ref.cliente,
+      telefono: ref.cliente_telefono ?? null,
+      email: null,
+      no_contactar: Boolean(ref.cliente_no_contactar),
+      archivado_en: null,
+    },
+    editable: false,
+    resumen: {
+      total: propios.length,
+      atendidos,
+      ausentes,
+      programados,
+      cancelados: 0,
+      ultimo_servicio: ref.servicio,
+      ultima_fecha: ref.inicio,
+    },
+    turnos: propios.map(t => ({
+      id: t.id,
+      servicio: t.servicio,
+      inicio: t.inicio,
+      fin: t.fin,
+      asistencia: t.asistencia || 'programado',
+      cancelado_en: null,
+      promocion_nombre: t.promocion_nombre ?? null,
+      sena_pagada: Boolean(t.sena_pagada),
+      sena_importe_centavos: t.sena_importe_centavos != null ? Number(t.sena_importe_centavos) : null,
+      profesionales: t.profesionales || '',
+    })),
+    observaciones: ref.cliente_observacion
+      ? [{ id: `demo-obs-${clienteId}`, texto: ref.cliente_observacion, creado_en: ref.inicio }]
+      : [],
+    mas_turnos: false,
+    mas_observaciones: false,
+  }
+}
+
+export function generarResumenDemo(datos, desde, hasta, profesionalId, usuario) {
+  const alcancePropio = Boolean(usuario && !usuario.admin && usuario.profesional_id)
+  const filtroProf = alcancePropio ? usuario.profesional_id : (profesionalId || null)
+  const turnos = (datos?.turnos ?? []).filter(t => {
+    if (t.bloqueado || t.esPreparacion) return false
+    if (filtroProf && !(t.equipo ?? []).includes(filtroProf)) return false
+    return true
+  })
+
+  const totales = {
+    total: turnos.length,
+    activos: turnos.length,
+    atendidos: 0,
+    programados: 0,
+    ausentes: 0,
+    cancelados: 0,
+    con_promocion: 0,
+    senas_pagadas: 0,
+    senas_pendientes: 0,
+    sena_importe_pagado_centavos: 0,
+    sena_importe_pendiente_centavos: 0,
+    minutos_atendidos: 0,
+    minutos_activos: 0,
+  }
+  const porServicio = new Map()
+  const porPromocion = new Map()
+  const porProfesional = new Map()
+
+  for (const t of turnos) {
+    const mins = Number(t.duracion) || 60
+    totales.minutos_activos += mins
+    const asist = t.asistencia || 'programado'
+    if (asist === 'atendido') {
+      totales.atendidos++
+      totales.minutos_atendidos += mins
+    } else if (asist === 'ausente') {
+      totales.ausentes++
+    } else {
+      totales.programados++
+    }
+
+    const srv = porServicio.get(t.servicio) || {
+      servicio: t.servicio, total: 0, activos: 0, atendidos: 0, programados: 0, ausentes: 0, cancelados: 0, minutos_activos: 0,
+    }
+    srv.total++
+    srv.activos++
+    srv.minutos_activos += mins
+    if (asist === 'atendido') srv.atendidos++
+    else if (asist === 'ausente') srv.ausentes++
+    else srv.programados++
+    porServicio.set(t.servicio, srv)
+
+    if (t.promocion_nombre) {
+      totales.con_promocion++
+      const pr = porPromocion.get(t.promocion_nombre) || { promocion: t.promocion_nombre, cantidad: 0, atendidos: 0 }
+      pr.cantidad++
+      if (asist === 'atendido') pr.atendidos++
+      porPromocion.set(t.promocion_nombre, pr)
+    }
+
+    const imp = t.sena_importe_centavos != null ? Number(t.sena_importe_centavos) : 0
+    if (t.sena_pagada) {
+      totales.senas_pagadas++
+      if (imp > 0) totales.sena_importe_pagado_centavos += imp
+    } else if (imp > 0) {
+      totales.senas_pendientes++
+      totales.sena_importe_pendiente_centavos += imp
+    }
+
+    for (const pid of (t.equipo ?? [])) {
+      if (filtroProf && pid !== filtroProf) continue
+      const persona = datos?.profesionales?.find(p => p.id === pid)
+      const prof = porProfesional.get(pid) || {
+        profesional_id: pid, nombre: persona?.nombre ?? t.profesionales ?? 'Profesional',
+        activos: 0, atendidos: 0, programados: 0, ausentes: 0, minutos_activos: 0,
+      }
+      prof.activos++
+      prof.minutos_activos += mins
+      if (asist === 'atendido') prof.atendidos++
+      else if (asist === 'ausente') prof.ausentes++
+      else prof.programados++
+      porProfesional.set(pid, prof)
+    }
+  }
+
+  return {
+    desde,
+    hasta,
+    profesional_id: filtroProf,
+    alcance_propio: alcancePropio,
+    profesionales_filtro: (datos?.profesionales ?? []).map(p => ({ id: p.id, nombre: p.nombre })),
+    totales,
+    por_servicio: [...porServicio.values()].sort((a, b) => b.activos - a.activos || a.servicio.localeCompare(b.servicio)),
+    por_promocion: [...porPromocion.values()].sort((a, b) => b.cantidad - a.cantidad || a.promocion.localeCompare(b.promocion)),
+    por_profesional: [...porProfesional.values()].sort((a, b) => b.activos - a.activos || a.nombre.localeCompare(b.nombre)),
   }
 }
