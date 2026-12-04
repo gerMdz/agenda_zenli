@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { avisarCambioCuenta, borrarDatosLocales, leerAltas } from './agendaSinConexion.js'
 import { admiteClavesAcceso, usarClaveAcceso } from './clavesAcceso.js'
-import portadaOriginal from './image/portada.webp'
 import LayoutAdministracion from './LayoutAdministracion.vue'
 import EntradaHora from './EntradaHora.vue'
 import PromocionesAdministracion from './PromocionesAdministracion.vue'
@@ -75,22 +74,7 @@ const visibilidad = ref({
   horarios: true,
   consultas: true,
 })
-const seccionesPortada = [
-  { id: 'hero', nombre: 'Portada principal' },
-  { id: 'metodo', nombre: 'Método Zenli' },
-  { id: 'servicios', nombre: 'Servicios' },
-  { id: 'promociones', nombre: 'Promociones' },
-  { id: 'equipo', nombre: 'Nuestro equipo' },
-  { id: 'nosotras', nombre: 'Nuestro espacio' },
-  { id: 'ubicacion', nombre: 'Ubicación' },
-  { id: 'horarios', nombre: 'Horarios' },
-  { id: 'consultas', nombre: 'Consultas' },
-]
-const imagenGuardada = ref(null)
 const portadaAuditoria = ref(null)
-const imagenTemporal = ref(null)
-const entradaArchivo = ref(null)
-const restaurar = ref(false)
 const usuarios = ref([])
 const altaEmail = ref('')
 const altaClave = ref('')
@@ -183,9 +167,6 @@ const cargandoClavesCuenta = ref(false)
 const mostrarClaveCuenta = ref(false)
 const mostrarClaveProfesional = ref(false)
 const claveCopiada = ref('')
-const vistaPrevia = computed(() =>
-  imagenTemporal.value || (!restaurar.value && imagenGuardada.value) || portadaOriginal,
-)
 
 // Servicios de portada
 const servicios = ref([])
@@ -284,7 +265,6 @@ function aplicarSesion(sesion) {
     perfilesProfesionales.value = []
     horarioProfesional.value = null
     profesionalHorario.value = ''
-    limpiarImagenTemporal()
   }
 }
 
@@ -330,9 +310,7 @@ function aplicarPortada(portada) {
   cargarCamposPortada(portada)
   soloImagen.value = portada.solo_imagen === true
   visibilidad.value = { ...visibilidad.value, ...portada.visibilidad }
-  imagenGuardada.value = portada.imagen
   portadaAuditoria.value = portada.auditoria ?? null
-  restaurar.value = false
 }
 
 async function ejecutar(accion) {
@@ -410,31 +388,6 @@ function salir() {
   })
 }
 
-function limpiarImagenTemporal() {
-  if (imagenTemporal.value) URL.revokeObjectURL(imagenTemporal.value)
-  imagenTemporal.value = null
-}
-
-function elegirImagen(evento) {
-  limpiarImagenTemporal()
-  restaurar.value = false
-  error.value = ''
-  const archivo = evento.target.files[0]
-  if (!archivo) return
-  if (archivo.size > 4 * 1024 * 1024) {
-    error.value = 'La imagen supera los 4 MB.'
-    evento.target.value = ''
-    return
-  }
-  imagenTemporal.value = URL.createObjectURL(archivo)
-}
-
-function restaurarImagen() {
-  limpiarImagenTemporal()
-  entradaArchivo.value.value = ''
-  restaurar.value = true
-}
-
 function cambiarModoPortada() {
   return ejecutar(async () => {
     const modo = await api('/api/admin/portada/modo', {
@@ -460,30 +413,30 @@ function cambiarVisibilidadSeccion(seccion) {
   })
 }
 
-function editarPortada() {
+function editarPortada(campo = 'telefono') {
+  if (!portadaGuardada.value) return
   cargarCamposPortada(portadaGuardada.value)
   error.value = ''
   mensaje.value = ''
   dialogoPortada.value.showModal()
+  const campoId = typeof campo === 'string' && campo ? campo : 'telefono'
+  nextTick(() => {
+    dialogoPortada.value?.querySelector(`#${campoId}`)?.focus()
+  })
 }
 
 function cerrarPortada() {
-  limpiarImagenTemporal()
-  if (entradaArchivo.value) entradaArchivo.value.value = ''
-  restaurar.value = false
   error.value = ''
 }
 
 function guardarPortada(evento) {
   const datos = new FormData(evento.currentTarget)
-  if (!entradaArchivo.value.files.length) datos.delete('imagen')
-  if (restaurar.value) datos.set('restaurar', '1')
 
   return ejecutar(async () => {
     const portada = await api('/api/admin/portada', { method: 'POST', datos })
     aplicarPortada(portada)
     dialogoPortada.value?.close()
-    mensaje.value = 'Portada actualizada.'
+    mensaje.value = 'Datos de contacto actualizados.'
   })
 }
 
@@ -1220,7 +1173,6 @@ function limpiarImagenTemporalServicio() {
 
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', actualizarSeccion)
-  limpiarImagenTemporal()
   limpiarImagenTemporalServicio()
 })
 </script>
@@ -1278,25 +1230,27 @@ onBeforeUnmount(() => {
             {{ soloImagen ? 'Subir sitio' : 'Bajar sitio' }}
           </button>
           <div><small id="ayuda-modo">Al bajar el sitio, se muestra la tarjeta de Zenli.</small></div>
-          <h2>Secciones de la portada</h2>
-          <small>Ocultar una sección conserva sus datos y la visibilidad individual de sus contenidos.</small>
-          <ul class="lista-servicios">
-            <li v-for="seccion in seccionesPortada" :key="seccion.id">
-              <div><strong>{{ seccion.nombre }}</strong> · {{ visibilidad[seccion.id] ? 'Visible' : 'Oculta' }}</div>
-              <button type="button" class="secundario" :disabled="ocupado" :aria-label="`${visibilidad[seccion.id] ? 'Ocultar' : 'Mostrar'} ${seccion.nombre}`" @click="cambiarVisibilidadSeccion(seccion.id)">{{ visibilidad[seccion.id] ? 'Ocultar' : 'Mostrar' }}</button>
-            </li>
-          </ul>
-          <button type="button" class="secundario editar-portada" :disabled="ocupado || !portadaGuardada" @click="editarPortada">Editar datos de contacto y portada</button>
+
+          <SeccionesPortadaAdministracion
+            :portada="portadaGuardada"
+            :visibilidad="visibilidad"
+            :ocupado-externo="ocupado"
+            :csrf="csrf"
+            @actualizada="aplicarPortada"
+            @cambiar-visibilidad="cambiarVisibilidadSeccion"
+            @editar-contacto="editarPortada"
+          />
+
           <dialog ref="dialogoPortada" class="modal-servicio" aria-labelledby="titulo-dialogo-portada"
             @close="cerrarPortada" @cancel="ocupado && $event.preventDefault()">
             <div class="modal-cabecera">
-              <h2 id="titulo-dialogo-portada">Editar datos de contacto y portada</h2>
-              <button type="button" class="cerrar-modal" aria-label="Cerrar edición de portada" :disabled="ocupado" @click="dialogoPortada.close()">✕</button>
+              <h2 id="titulo-dialogo-portada">Editar datos de contacto</h2>
+              <button type="button" class="cerrar-modal" aria-label="Cerrar edición de datos de contacto" :disabled="ocupado" @click="dialogoPortada.close()">✕</button>
             </div>
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <form @submit.prevent="guardarPortada">
               <label for="telefono">Teléfono de WhatsApp</label>
-              <input id="telefono" v-model="telefono" name="telefono" type="tel" autofocus autocomplete="tel" placeholder="+54…" :disabled="ocupado" required>
+              <input id="telefono" v-model="telefono" name="telefono" type="tel" autocomplete="tel" placeholder="+54…" :disabled="ocupado" required>
               <label for="direccion">Dirección (opcional)</label>
               <input id="direccion" v-model="direccion" name="direccion" type="text" maxlength="255" :disabled="ocupado">
               <label for="horarios">Horarios generales del centro (opcional)</label>
@@ -1307,20 +1261,12 @@ onBeforeUnmount(() => {
               <label for="facebook">Facebook (opcional)</label>
               <input id="facebook" v-model.trim="facebook" name="facebook" type="url" placeholder="https://www.facebook.com/…" maxlength="2048" aria-describedby="ayuda-redes" :disabled="ocupado">
               <small id="ayuda-redes">Pegá el enlace completo del perfil. Dejá el campo vacío para ocultarlo.</small>
-              <label for="imagen">Imagen principal</label>
-              <img class="vista-previa" :src="vistaPrevia" alt="Vista previa de la portada">
-              <input id="imagen" ref="entradaArchivo" name="imagen" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="ayuda-imagen" :disabled="ocupado" @change="elegirImagen">
-              <small id="ayuda-imagen">JPG, PNG o WebP, hasta 4 MB de peso. La portada recorta la foto según el tamaño de pantalla.</small>
-              <div class="acciones">
-                <button v-if="imagenGuardada || imagenTemporal" type="button" class="secundario" :disabled="ocupado || restaurar" @click="restaurarImagen">Usar imagen original</button>
-              </div>
               <div class="acciones-formulario">
                 <button type="button" :disabled="ocupado" @click="dialogoPortada.close()" class="boton-formulario boton-formulario--cancelar">Cancelar</button>
-                <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar portada</button>
+                <button type="submit" :disabled="ocupado" class="boton-formulario boton-formulario--guardar">Guardar contacto</button>
               </div>
             </form>
           </dialog>
-          <SeccionesPortadaAdministracion :portada="portadaGuardada" :csrf="csrf" @actualizada="aplicarPortada" />
         </section>
 
         <section v-show="seccionActiva.id === 'cuentas'" class="panel" aria-labelledby="titulo-seccion-admin">
@@ -1998,7 +1944,6 @@ form > button, .acciones { margin-top: .5rem; }
 button.secundario { background: #fff9ec; color: #214d3a; }
 button:disabled { opacity: .54; cursor: default; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid #8f631e; outline-offset: 3px; }
-.vista-previa { width: 100%; aspect-ratio: 2; object-fit: cover; border-radius: .5rem; background: #08271c; }
 .acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
 small { font-size: .79rem; color: #526255; }
 .meta-auditoria { font-size: .78rem; color: #526255; margin-top: .15rem; }
@@ -2023,7 +1968,6 @@ small { font-size: .79rem; color: #526255; }
 .boton-oauth { display: inline-flex; align-items: center; justify-content: center; padding: .56rem .9rem; border: 1px solid #214d3a; border-radius: .4rem; background: #fff9ec; color: #214d3a; text-decoration: none; font-weight: 650; font-size: .89rem; }
 .boton-oauth:hover { background: #f4ead2; }
 .boton-oauth--facebook { border-color: #2f5b8f; color: #244a75; }
-.editar-portada { margin-top: 1rem; }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .lista-servicios { margin: .75rem 0 0; padding: 0; list-style: none; }
 .lista-servicios li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem 0; border-bottom: 1px solid #e4dac3; font-size: .88rem; }

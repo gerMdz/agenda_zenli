@@ -4,14 +4,17 @@ import portadaOriginal from './image/portada.webp'
 
 const props = defineProps({
   portada: { type: Object, default: null },
+  visibilidad: { type: Object, required: true },
+  ocupadoExterno: { type: Boolean, default: false },
   csrf: { type: String, required: true },
 })
 
-const emit = defineEmits(['actualizada'])
+const emit = defineEmits(['actualizada', 'cambiar-visibilidad', 'editar-contacto'])
 
 const DEFINICIONES = [
   {
     id: 'hero',
+    visibilidadId: 'hero',
     nombre: 'Portada principal',
     descripcion: 'Imagen de fondo y mensaje de bienvenida al abrir el sitio.',
     admiteImagen: true,
@@ -27,6 +30,7 @@ const DEFINICIONES = [
   },
   {
     id: 'metodo',
+    visibilidadId: 'metodo',
     nombre: 'Método Zenli',
     descripcion: 'Los 3 pilares debajo de la portada y una imagen opcional.',
     admiteImagen: true,
@@ -44,10 +48,11 @@ const DEFINICIONES = [
   },
   {
     id: 'servicios',
-    nombre: 'Encabezado de servicios',
+    visibilidadId: 'servicios',
+    nombre: 'Servicios',
     descripcion: 'Título y texto introductorio de la sección de masajes.',
     admiteImagen: false,
-    enlaceGestion: { href: '#servicios', texto: 'Gestionar servicios' },
+    enlaceGestion: { href: '#servicios-portada', texto: 'Servicios en el sitio' },
     campos: [
       { id: 'titulo', etiqueta: 'Título de la sección', defecto: 'Nuestros masajes', max: 100, tipo: 'text' },
       { id: 'subtitulo', etiqueta: 'Texto introductorio (opcional)', defecto: '', max: 320, tipo: 'textarea', filas: 3, ayuda: 'Dejá vacío si preferís mostrar solo el título.' },
@@ -55,7 +60,8 @@ const DEFINICIONES = [
   },
   {
     id: 'promociones',
-    nombre: 'Encabezado de promociones',
+    visibilidadId: 'promociones',
+    nombre: 'Promociones',
     descripcion: 'Título y texto introductorio del bloque de promociones.',
     admiteImagen: false,
     enlaceGestion: { href: '#promociones', texto: 'Gestionar promociones' },
@@ -66,10 +72,11 @@ const DEFINICIONES = [
   },
   {
     id: 'equipo',
-    nombre: 'Encabezado de equipo',
+    visibilidadId: 'equipo',
+    nombre: 'Nuestro equipo',
     descripcion: 'Título y bajada opcional sobre la presentación del equipo.',
     admiteImagen: false,
-    enlaceGestion: { href: '#equipo-portada', texto: 'Gestionar equipo' },
+    enlaceGestion: { href: '#equipo-portada', texto: 'Equipo en el sitio' },
     campos: [
       { id: 'titulo', etiqueta: 'Título de la sección', defecto: 'Nuestro equipo', max: 100, tipo: 'text' },
       { id: 'subtitulo', etiqueta: 'Texto introductorio (opcional)', defecto: '', max: 320, tipo: 'textarea', filas: 3, ayuda: 'Dejá vacío si preferís mostrar solo el título.' },
@@ -77,6 +84,7 @@ const DEFINICIONES = [
   },
   {
     id: 'nosotras',
+    visibilidadId: 'nosotras',
     nombre: 'Nuestro espacio',
     descripcion: 'Bloque de presentación del centro con imagen opcional y botón de contacto.',
     admiteImagen: true,
@@ -88,6 +96,27 @@ const DEFINICIONES = [
       { id: 'texto', etiqueta: 'Mensaje de bienvenida', defecto: 'Te damos la bienvenida a Zenli, nuestro centro de masajes en Mendoza.', max: 600, tipo: 'textarea', filas: 4 },
       { id: 'boton', etiqueta: 'Texto del botón de contacto', defecto: 'Escribinos', max: 60, tipo: 'text' },
     ],
+  },
+  {
+    id: 'ubicacion',
+    visibilidadId: 'ubicacion',
+    nombre: 'Ubicación',
+    descripcion: 'Dirección pública con enlace a Google Maps.',
+    campoContacto: 'direccion',
+  },
+  {
+    id: 'horarios',
+    visibilidadId: 'horarios',
+    nombre: 'Horarios',
+    descripcion: 'Horarios generales informativos del centro.',
+    campoContacto: 'horarios',
+  },
+  {
+    id: 'consultas',
+    visibilidadId: 'consultas',
+    nombre: 'Consultas',
+    descripcion: 'Teléfono de WhatsApp y enlaces de Instagram y Facebook.',
+    campoContacto: 'telefono',
   },
   {
     id: 'identidad',
@@ -128,6 +157,7 @@ const ocupado = ref(false)
 const error = ref('')
 const mensaje = ref('')
 
+const bloqueado = computed(() => ocupado.value || props.ocupadoExterno)
 const seccionesActuales = computed(() => props.portada?.secciones ?? {})
 
 const imagenActualSeccion = computed(() => {
@@ -142,7 +172,26 @@ const vistaPrevia = computed(() => {
   return imagenActualSeccion.value || seccionActiva.value.imagenPorDefecto
 })
 
+function estaVisible(definicion) {
+  if (!definicion.visibilidadId) return true
+  return props.visibilidad[definicion.visibilidadId] !== false
+}
+
 function resumenSeccion(definicion) {
+  if (definicion.id === 'ubicacion') {
+    return props.portada?.direccion?.trim() || 'Sin dirección cargada'
+  }
+  if (definicion.id === 'horarios') {
+    const texto = props.portada?.horarios?.trim()
+    return texto ? texto.replace(/\s*\n+\s*/g, ' · ') : 'Sin horarios cargados'
+  }
+  if (definicion.id === 'consultas') {
+    const partes = []
+    if (props.portada?.telefono) partes.push(props.portada.telefono)
+    if (props.portada?.instagram) partes.push('Instagram')
+    if (props.portada?.facebook) partes.push('Facebook')
+    return partes.join(' · ') || 'Sin datos de contacto'
+  }
   const actual = seccionesActuales.value[definicion.id] ?? {}
   if (definicion.id === 'hero') return (actual.titulo || definicion.campos[1].defecto).replace(/\n+/g, ' ')
   if (definicion.id === 'metodo') {
@@ -169,6 +218,14 @@ function tieneImagenPersonalizada(definicion) {
 function limpiarImagenTemporal() {
   if (imagenTemporal.value) URL.revokeObjectURL(imagenTemporal.value)
   imagenTemporal.value = null
+}
+
+function editarFila(definicion) {
+  if (definicion.campoContacto) {
+    emit('editar-contacto', definicion.campoContacto)
+    return
+  }
+  abrirEdicion(definicion)
 }
 
 function abrirEdicion(definicion) {
@@ -287,18 +344,21 @@ onBeforeUnmount(() => {
   <div class="bloque-secciones">
     <div class="bloque-cabecera">
       <div>
-        <h2>Textos e imágenes por sección</h2>
-        <small>Personalizá los textos y fotos de cada parte del sitio público. Si dejás un texto principal vacío, se mantiene el texto original.</small>
+        <h2>Secciones del sitio</h2>
+        <small>Mostrá u ocultá cada bloque y editá sus textos, fotos o datos de contacto. Ocultar una sección conserva todo su contenido.</small>
       </div>
     </div>
 
     <p v-if="mensaje" class="mensaje" role="status">{{ mensaje }}</p>
 
     <ul class="lista-contenido-secciones">
-      <li v-for="def in DEFINICIONES" :key="def.id">
+      <li v-for="def in DEFINICIONES" :key="def.id" :class="{ oculta: !estaVisible(def) }">
         <div class="seccion-info">
           <div class="seccion-titulo-linea">
             <strong>{{ def.nombre }}</strong>
+            <span v-if="def.visibilidadId" class="badge-estado" :class="estaVisible(def) ? 'badge-visible' : 'badge-oculta'">
+              {{ estaVisible(def) ? 'Visible' : 'Oculta' }}
+            </span>
             <span v-if="tieneImagenPersonalizada(def)" class="badge-imagen">Imagen personalizada</span>
           </div>
           <small class="seccion-resumen">{{ resumenSeccion(def) }}</small>
@@ -307,11 +367,21 @@ onBeforeUnmount(() => {
         <div class="seccion-acciones">
           <a v-if="def.enlaceGestion" :href="def.enlaceGestion.href" class="enlace-gestion">{{ def.enlaceGestion.texto }}</a>
           <button
+            v-if="def.visibilidadId"
+            type="button"
+            class="secundario"
+            :disabled="bloqueado || !portada"
+            :aria-label="`${estaVisible(def) ? 'Ocultar' : 'Mostrar'} ${def.nombre}`"
+            @click="emit('cambiar-visibilidad', def.visibilidadId)"
+          >
+            {{ estaVisible(def) ? 'Ocultar' : 'Mostrar' }}
+          </button>
+          <button
             type="button"
             class="secundario"
             :data-editar-seccion="def.id"
-            :disabled="ocupado || !portada"
-            @click="abrirEdicion(def)"
+            :disabled="bloqueado || !portada"
+            @click="editarFila(def)"
           >
             Editar
           </button>
@@ -398,19 +468,23 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.bloque-secciones { margin-top: 1.75rem; padding-top: 1.4rem; border-top: 1px solid #e4dac3; }
+.bloque-secciones { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid #e4dac3; }
 .bloque-cabecera h2 { font-family: Georgia, serif; margin: 0 0 .25rem; }
 .lista-contenido-secciones { list-style: none; margin: .85rem 0 0; padding: 0; }
-.lista-contenido-secciones li { display: flex; align-items: center; justify-content: space-between; gap: .85rem; padding: .7rem 0; border-bottom: 1px solid #e4dac3; }
+.lista-contenido-secciones li { display: flex; align-items: center; justify-content: space-between; gap: .85rem; padding: .75rem 0; border-bottom: 1px solid #e4dac3; }
+.lista-contenido-secciones li.oculta { opacity: .72; }
 .seccion-info { min-width: 0; display: grid; gap: .18rem; }
 .seccion-titulo-linea { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .seccion-resumen { color: #214d3a; font-weight: 600; overflow-wrap: anywhere; }
 .seccion-desc { color: #526255; }
-.badge-imagen { display: inline-block; font-size: .72rem; padding: .1rem .45rem; border-radius: .35rem; background: #e4efdf; color: #194832; font-weight: 650; }
-.seccion-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; flex-shrink: 0; }
-.enlace-gestion { font-size: .84rem; color: #214d3a; font-weight: 650; text-underline-offset: .2rem; }
+.badge-estado, .badge-imagen { display: inline-block; font-size: .72rem; padding: .1rem .48rem; border-radius: .35rem; font-weight: 650; }
+.badge-visible { background: #e4efdf; color: #194832; }
+.badge-oculta { background: #faebd4; color: #6e4410; }
+.badge-imagen { background: #eef1e6; color: #365042; }
+.seccion-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; flex-shrink: 0; justify-content: flex-end; }
+.enlace-gestion { font-size: .84rem; color: #214d3a; font-weight: 650; text-underline-offset: .2rem; margin-right: .2rem; }
 small { font-size: .8rem; color: #526255; }
-button { width: fit-content; padding: .52rem .85rem; border: 1px solid #214d3a; border-radius: .4rem; background: #214d3a; color: #fffdfa; cursor: pointer; font: inherit; font-weight: 650; font-size: .88rem; }
+button { width: fit-content; padding: .48rem .8rem; border: 1px solid #214d3a; border-radius: .4rem; background: #214d3a; color: #fffdfa; cursor: pointer; font: inherit; font-weight: 650; font-size: .86rem; }
 button.secundario { background: #fff9ec; color: #214d3a; }
 button:disabled { opacity: .54; cursor: default; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid #8f631e; outline-offset: 3px; }
