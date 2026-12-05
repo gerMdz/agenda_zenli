@@ -1723,7 +1723,7 @@ onMounted(() => {
       </details>
     </header>
     <ClavesAccesoAgenda v-if="usuario && !sinConexion && admiteClavesAcceso" ref="clavesAccesoAgenda" :api="api" />
-    <LayoutAdministracion :usuario="usuario" :seccion="seccionAgenda" :solo-agenda="sinConexion">
+    <LayoutAdministracion :usuario="usuario" :seccion="seccionAgenda" :solo-agenda="sinConexion" area="agenda">
     <main id="turnos">
       <aside v-if="modoDemo" class="banner-modo-demo" role="region" aria-label="Modo demo activo">
         <div class="caja-banner-demo">
@@ -1797,7 +1797,7 @@ onMounted(() => {
               {{ !usuario.admin || (perfilEnVista && perfilEnVista === usuario.profesional_id) ? 'Ver mi disponibilidad' : 'Ver disponibilidad' }}
             </button>
             <button v-if="!agendaInstalada && !sinConexion" type="button" class="secundario" :disabled="instalandoAgenda" @click="descargarAgenda">Descargar app</button>
-            <a v-if="usuario.admin && !sinConexion" :href="perfilEnVista ? `/admin?profesional=${perfilEnVista}#horarios-profesionales` : '/admin#horarios-profesionales'" class="enlace-accion">Editar horarios <span aria-hidden="true">↗</span></a>
+            <a v-if="usuario.admin && !sinConexion" :href="perfilEnVista ? `/admin/configuracion?profesional=${perfilEnVista}#horarios-profesionales` : '/admin/configuracion#horarios-profesionales'" class="enlace-accion">Editar horarios <span aria-hidden="true">↗</span></a>
         </section>
         <section class="panel panel-calendario" aria-labelledby="titulo-agenda">
           <div class="barra cabecera-calendario">
@@ -1953,7 +1953,7 @@ onMounted(() => {
                 <small v-if="!sinConexion && !turno.bloqueado && !turno.esPreparacion">Seña: {{ turno.sena_pagada ? 'pagada' : 'no pagada' }}<template v-if="turno.sena_importe_centavos != null"> · $ {{ importeVisible(turno.sena_importe_centavos) }}</template></small>
               </div>
               <button v-if="turno.esBloqueoEspacio && usuario.admin && !sinConexion" type="button" class="secundario" :disabled="ocupado" @click="quitarBloqueoEspacio(turno)">Quitar bloqueo</button>
-              <a v-else-if="turno.bloqueado && !turno.esBloqueoEspacio && usuario.admin && !sinConexion" class="enlace-accion" :href="`/admin?profesional=${turno.profesional_id}#horarios-profesionales`">Editar horario no disponible</a>
+              <a v-else-if="turno.bloqueado && !turno.esBloqueoEspacio && usuario.admin && !sinConexion" class="enlace-accion" :href="`/admin/configuracion?profesional=${turno.profesional_id}#horarios-profesionales`">Editar horario no disponible</a>
               <div v-else-if="turno.esPreparacion && turno.editable" class="acciones">
                 <button type="button" :disabled="ocupado" @click="editarPreparacion(turno)">Editar</button>
                 <button type="button" class="secundario" :disabled="ocupado" @click="eliminarPreparacion(turno)">Eliminar</button>
@@ -2198,7 +2198,7 @@ onMounted(() => {
             <button type="button" role="tab" :aria-selected="false" :disabled="ocupado" @click="cambiarABloqueoDesdeTurno">Horario no disponible</button>
           </div>
           <p v-if="error && modalAbierto" role="alert">{{ error }}</p>
-            <p v-if="!datos.servicios.length">Creá un servicio en <a href="/admin">Administración</a> para cargar turnos.</p>
+            <p v-if="!datos.servicios.length">Creá un servicio en <a href="/admin/configuracion#servicios">Configuración</a> para cargar turnos.</p>
             <p v-else-if="!datos.espacios.length">Hace falta al menos un espacio activo.</p>
             <form v-else @submit.prevent="guardarTurno">
               <p v-if="sinConexion">El turno se guardará pendiente en este dispositivo. Se confirmará cuando el servidor compruebe la disponibilidad.</p>
@@ -2754,19 +2754,24 @@ button:disabled { opacity: .55; }
 .acciones-modal-wa { display: flex; flex-direction: column; gap: .6rem; margin-top: .5rem; }
 .boton-forzar-wa { background: transparent; border: 1px solid #d45b4e; color: #8a2016; padding: .5rem .8rem; font-size: .85rem; border-radius: .45rem; cursor: pointer; transition: background .15s; }
 .boton-forzar-wa:hover { background: #fbe6e3; }
+.cabecera-calendario > div { min-width: 0; max-width: 100%; }
 .fila-titulo-conmutador {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: .75rem 1rem;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 .conmutador-rapido-agenda {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   gap: .25rem;
+  max-width: 100%;
   background: #f0e9dc;
   border: 1px solid #dcd2be;
-  padding: .2rem;
-  border-radius: 2rem;
+  padding: .25rem;
+  border-radius: 1rem;
 }
 .chip-vista {
   border: 0;

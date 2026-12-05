@@ -10,16 +10,45 @@ import AuditoriaAdministracion from './AuditoriaAdministracion.vue'
 import ClavesAccesoAgenda from './ClavesAccesoAgenda.vue'
 import SeccionesPortadaAdministracion from './SeccionesPortadaAdministracion.vue'
 import PreguntasFrecuentesAdministracion from './PreguntasFrecuentesAdministracion.vue'
-import { grupoDeSeccion, secciones } from './navegacionAdministracion.js'
+import { espacioDeSeccion, grupoDeSeccion, secciones, seccionesDeEspacio } from './navegacionAdministracion.js'
 import { formatearFechaHora, resumenAuditoria } from './formatoAuditoria.js'
 
-function seccionDeUrl() {
-  const id = window.location.hash.slice(1)
-  return secciones.find(seccion => seccion.id === id) ?? secciones[0]
+const SECCION_INICIO = { id: 'inicio', nombre: 'Panel de administración' }
+
+function resolverEstadoUrl() {
+  const ruta = window.location.pathname.replace(/\/$/, '')
+  const hash = window.location.hash.slice(1)
+  const encontrada = hash ? secciones.find(seccion => seccion.id === hash) : null
+
+  if (ruta === '/admin/sitio' || ruta === '/admin/configuracion') {
+    const espacioRuta = ruta === '/admin/sitio' ? 'sitio' : 'configuracion'
+    if (encontrada) {
+      const espacioReal = espacioDeSeccion(encontrada.id)
+      if (espacioReal !== espacioRuta) {
+        window.history.replaceState({}, '', `/admin/${espacioReal}${window.location.search}#${encontrada.id}`)
+      }
+      return { area: espacioReal, seccion: encontrada }
+    }
+    return { area: espacioRuta, seccion: seccionesDeEspacio(espacioRuta)[0] }
+  }
+
+  if (encontrada) {
+    const espacioReal = espacioDeSeccion(encontrada.id)
+    window.history.replaceState({}, '', `/admin/${espacioReal}${window.location.search}#${encontrada.id}`)
+    return { area: espacioReal, seccion: encontrada }
+  }
+
+  return { area: 'inicio', seccion: SECCION_INICIO }
 }
 
-const seccionActiva = ref(seccionDeUrl())
-const grupoActivo = computed(() => grupoDeSeccion(seccionActiva.value.id))
+const estadoInicial = resolverEstadoUrl()
+const areaActual = ref(estadoInicial.area)
+const seccionActiva = ref(estadoInicial.seccion)
+const grupoActivo = computed(() => (
+  areaActual.value === 'inicio'
+    ? { id: 'inicio', area: 'inicio', nombre: 'Panel de administración' }
+    : grupoDeSeccion(seccionActiva.value.id)
+))
 const serviciosEnPortada = computed(() => seccionActiva.value.id === 'servicios-portada')
 const enServicios = computed(() => seccionActiva.value.id === 'servicios' || serviciosEnPortada.value)
 const contenidoPrincipal = ref(null)
@@ -27,8 +56,17 @@ const clavesAccesoAdmin = ref(null)
 const apiClavesAcceso = (ruta, method = 'GET', datos) => api(ruta, { method, datos })
 const abrirClavesAcceso = () => clavesAccesoAdmin.value?.abrir()
 
+function actualizarTituloDocumento() {
+  if (areaActual.value === 'sitio') document.title = 'Sitio web · Zenli'
+  else if (areaActual.value === 'configuracion') document.title = 'Configuración · Zenli'
+  else document.title = 'Administración · Zenli'
+}
+
 async function actualizarSeccion() {
-  seccionActiva.value = seccionDeUrl()
+  const estado = resolverEstadoUrl()
+  areaActual.value = estado.area
+  seccionActiva.value = estado.seccion
+  actualizarTituloDocumento()
   if (seccionActiva.value.id !== 'portada') dialogoPortada.value?.close()
   if (seccionActiva.value.id !== 'espacios') {
     dialogoEspacio.value?.close()
@@ -274,9 +312,12 @@ async function cargarSesion() {
   aplicarSesion(await api('/api/admin/sesion'))
 }
 
-async function cargarPanel() {
-  const seccionDirecta = secciones.some(seccion => '#' + seccion.id === window.location.hash)
-  if (usuario.value && (!usuario.value.admin || !seccionDirecta)) {
+async function cargarPanel({ desdeLogin = false } = {}) {
+  if (usuario.value && !usuario.value.admin) {
+    window.location.replace('/admin/agenda')
+    return
+  }
+  if (desdeLogin && areaActual.value === 'inicio') {
     window.location.replace('/admin/agenda')
     return
   }
@@ -330,7 +371,7 @@ async function ejecutar(accion) {
 }
 
 onMounted(async () => {
-  document.title = 'Administración · Zenli'
+  actualizarTituloDocumento()
   window.addEventListener('hashchange', actualizarSeccion)
   const parametros = new URLSearchParams(window.location.search)
   const codigoOAuth = parametros.get('oauth_error')
@@ -354,7 +395,7 @@ async function completarIngreso(sesion) {
   aplicarSesion(sesion)
   if (usuario.value) {
     await avisarCambioCuenta(usuario.value.id).catch(() => {})
-    await cargarPanel()
+    await cargarPanel({ desdeLogin: true })
   }
 }
 
@@ -1183,16 +1224,15 @@ onBeforeUnmount(() => {
   <div class="administracion fondo-administracion">
     <header>
       <a class="marca" href="/">Zenli</a>
-      <a v-if="usuario?.admin" href="/admin/agenda" class="acceso-agenda">Agenda</a>
       <a href="/" class="enlace-portada">Ver sitio ↗</a>
       <button v-if="usuario && admiteClavesAcceso" type="button" class="secundario" :disabled="ocupado" @click="abrirClavesAcceso">Huella o PIN</button>
       <button v-if="usuario" type="button" class="secundario" :disabled="ocupado" @click="salir">Cerrar sesión</button>
     </header>
     <ClavesAccesoAgenda v-if="usuario && admiteClavesAcceso" ref="clavesAccesoAdmin" :api="apiClavesAcceso" />
 
-    <LayoutAdministracion :usuario="usuario?.admin ? usuario : null" :seccion="seccionActiva.id">
+    <LayoutAdministracion :usuario="usuario?.admin ? usuario : null" :seccion="seccionActiva.id" :area="areaActual">
     <main ref="contenidoPrincipal" tabindex="-1">
-      <p v-if="usuario?.admin" class="etiqueta-area" :class="'etiqueta-area--' + grupoActivo.area">{{ grupoActivo.nombre }}</p>
+      <p v-if="usuario?.admin && areaActual !== 'inicio'" class="etiqueta-area" :class="'etiqueta-area--' + grupoActivo.area">{{ grupoActivo.nombre }}</p>
       <h1 id="titulo-seccion-admin">{{ usuario?.admin ? seccionActiva.nombre : 'Administración de Zenli' }}</h1>
       <p v-if="usuario" class="cuenta-actual">{{ usuario.email }}</p>
       <p v-if="cargando" role="status">Cargando…</p>
@@ -1221,7 +1261,63 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div v-if="usuario?.admin" class="paneles">
+      <section v-if="usuario?.admin && areaActual === 'inicio'" class="tablero-inicio" aria-label="Áreas de administración">
+        <article class="tarjeta-area tarjeta-area--agenda">
+          <div class="tarjeta-area-cabecera">
+            <span class="etiqueta-tarjeta etiqueta-tarjeta--agenda">Operación diaria</span>
+          </div>
+          <h2>Agenda</h2>
+          <p>Turnos del día, semana y mes, fichas de clientes, recordatorios por WhatsApp y resumen operativo.</p>
+          <div class="tarjeta-area-acciones">
+            <a href="/admin/agenda" class="boton-area boton-area--agenda">Abrir agenda →</a>
+            <div class="atajos-area">
+              <a href="/admin/agenda#clientes">Clientes</a>
+              <a href="/admin/agenda#resumen">Resumen operativo</a>
+              <a v-if="usuario.profesional_id" href="/admin/agenda#mis-horarios">Mis horarios</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="tarjeta-area tarjeta-area--sitio">
+          <div class="tarjeta-area-cabecera">
+            <span class="etiqueta-tarjeta etiqueta-tarjeta--sitio">Sitio público</span>
+            <span v-if="portadaGuardada" class="estado-tarjeta" :class="{ 'estado-tarjeta--pausa': soloImagen }">
+              {{ soloImagen ? 'Solo imagen' : 'Sitio visible' }}
+            </span>
+          </div>
+          <h2>Sitio web</h2>
+          <p>Portada y secciones, textos, fotos, servicios y promociones en la web, equipo y preguntas frecuentes.</p>
+          <div class="tarjeta-area-acciones">
+            <a href="/admin/sitio" class="boton-area boton-area--sitio">Administrar sitio →</a>
+            <div class="atajos-area">
+              <a href="/admin/sitio#servicios-portada">Servicios en el sitio</a>
+              <a href="/admin/sitio#promociones">Promociones</a>
+              <a href="/">Ver sitio ↗</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="tarjeta-area tarjeta-area--config">
+          <div class="tarjeta-area-cabecera">
+            <span class="etiqueta-tarjeta etiqueta-tarjeta--config">Centro y accesos</span>
+            <span v-if="servicios.length || perfilesProfesionales.length" class="estado-tarjeta">
+              {{ servicios.length }} {{ servicios.length === 1 ? 'servicio' : 'servicios' }} · {{ perfilesProfesionales.length }} {{ perfilesProfesionales.length === 1 ? 'prof.' : 'profs.' }}
+            </span>
+          </div>
+          <h2>Configuración y seguridad</h2>
+          <p>Servicios, profesionales, espacios, horarios habituales, preparación, cuentas internas y auditoría.</p>
+          <div class="tarjeta-area-acciones">
+            <a href="/admin/configuracion" class="boton-area boton-area--config">Abrir configuración →</a>
+            <div class="atajos-area">
+              <a href="/admin/configuracion#horarios-profesionales">Horarios</a>
+              <a href="/admin/configuracion#profesionales">Profesionales</a>
+              <a href="/admin/configuracion#auditoria">Auditoría</a>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <div v-if="usuario?.admin && areaActual !== 'inicio'" class="paneles">
         <PromocionesAdministracion v-if="seccionActiva.id === 'promociones'" :csrf="csrf" />
         <div v-if="seccionActiva.id === 'equipo-portada'" class="panel"><AdministrarProfesionalesPortada :csrf="csrf" @nombre-actualizado="ejecutar(recargarEquipo)" /></div>
         <PreguntasFrecuentesAdministracion v-if="seccionActiva.id === 'preguntas-frecuentes'" :csrf="csrf" />
@@ -1925,9 +2021,33 @@ h3 { font-size: 1rem; overflow-wrap: anywhere; }
 main > :is(h1, [role=status]:not(.mensaje), .cuenta-actual) { color: #fff3d8; text-shadow: 0 1px 4px #03130e; }
 .etiqueta-area { display: inline-flex; align-items: center; margin: 0 0 .45rem; padding: .22rem .65rem; border-radius: 999px; font-size: .72rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; border: 1px solid transparent; }
 .etiqueta-area--agenda { background: #143c2a; border-color: #3f7a5d; color: #e2f5e7; }
+.etiqueta-area--configuracion { background: #263b32; border-color: #5d7c6e; color: #e4efe8; }
 .etiqueta-area--sitio { background: #4a350d; border-color: #d8b25c; color: #ffefc7; }
 .etiqueta-area--acceso { background: #26352e; border-color: #6b8075; color: #e7eee9; }
 .cuenta-actual { margin-top: -.85rem; overflow-wrap: anywhere; }
+.tablero-inicio { display: grid; grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr)); gap: 1.15rem; margin-top: 1.2rem; }
+.tarjeta-area { display: flex; flex-direction: column; gap: .65rem; padding: 1.35rem 1.45rem; background: #fffaf1; border: 1px solid #e4dac3; border-top: 4px solid #214d3a; border-radius: .95rem; box-shadow: 0 8px 22px rgba(8, 37, 27, .14); color: #15372a; }
+.tarjeta-area--sitio { background: #fcf6e8; border-color: #e3cea0; border-top-color: #a87a2a; }
+.tarjeta-area--config { background: #faf7f0; border-color: #dad3c2; border-top-color: #364b41; }
+.tarjeta-area-cabecera { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.etiqueta-tarjeta { font-size: .7rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; padding: .16rem .55rem; border-radius: 999px; }
+.etiqueta-tarjeta--agenda { background: #dceadf; color: #143c2a; }
+.etiqueta-tarjeta--sitio { background: #f3e4be; color: #6e4a10; }
+.etiqueta-tarjeta--config { background: #e3eae5; color: #2b4036; }
+.estado-tarjeta { font-size: .75rem; font-weight: 650; color: #475a4f; }
+.estado-tarjeta--pausa { color: #7c4c10; }
+.tarjeta-area h2 { margin: .1rem 0 0; font-size: 1.38rem; color: #143325; }
+.tarjeta-area p { margin: 0; font-size: .92rem; line-height: 1.48; color: #44564b; }
+.tarjeta-area-acciones { margin-top: auto; padding-top: .65rem; display: grid; gap: .7rem; }
+.boton-area { display: inline-flex; align-items: center; justify-content: center; width: fit-content; padding: .58rem 1rem; border-radius: .48rem; font-weight: 700; font-size: .9rem; text-decoration: none; color: #fffdfa; background: #214d3a; transition: filter .15s ease; }
+.boton-area:hover { filter: brightness(1.08); }
+.boton-area--sitio { background: #8c631c; }
+.boton-area--config { background: #364b41; }
+.atajos-area { display: flex; flex-wrap: wrap; gap: .45rem .85rem; padding-top: .55rem; border-top: 1px solid #e6dcc8; font-size: .83rem; }
+.atajos-area a { color: #214d3a; font-weight: 600; text-decoration: none; }
+.atajos-area a:hover { text-decoration: underline; text-underline-offset: .18em; }
+.tarjeta-area--sitio .atajos-area a { color: #6e4a10; }
+.tarjeta-area--config .atajos-area a { color: #2b4036; }
 fieldset { min-width: 0; border: 1px solid #e4dac3; border-radius: .4rem; }
 .paneles { max-width: 58rem; }
 .panel { background: #fffaf1; padding: clamp(1rem, 3vw, 1.6rem); border: 1px solid #e4dac3; border-radius: .9rem; }

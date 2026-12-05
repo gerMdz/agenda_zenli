@@ -1,8 +1,16 @@
+export const areasNavegacion = [
+  { id: 'inicio', nombre: 'Inicio', href: '/admin' },
+  { id: 'agenda', nombre: 'Agenda', href: '/admin/agenda' },
+  { id: 'sitio', nombre: 'Sitio web', href: '/admin/sitio' },
+  { id: 'configuracion', nombre: 'Configuración', href: '/admin/configuracion' },
+]
+
 export const gruposMenu = [
   {
     id: 'agenda-config',
-    area: 'agenda',
-    nombre: 'Configuración de agenda',
+    area: 'configuracion',
+    espacio: 'configuracion',
+    nombre: 'Configuración del centro',
     enlaces: [
       { id: 'servicios', nombre: 'Servicios' },
       { id: 'profesionales', nombre: 'Profesionales' },
@@ -15,6 +23,7 @@ export const gruposMenu = [
   {
     id: 'sitio',
     area: 'sitio',
+    espacio: 'sitio',
     nombre: 'Sitio web',
     enlaces: [
       { id: 'portada', nombre: 'Portada y secciones' },
@@ -27,6 +36,7 @@ export const gruposMenu = [
   {
     id: 'acceso',
     area: 'acceso',
+    espacio: 'configuracion',
     nombre: 'Acceso y seguridad',
     enlaces: [
       { id: 'cuentas', nombre: 'Cuentas administradoras' },
@@ -39,4 +49,19 @@ export const secciones = gruposMenu.flatMap(grupo => grupo.enlaces)
 
 export function grupoDeSeccion(id) {
   return gruposMenu.find(grupo => grupo.enlaces.some(item => item.id === id)) ?? gruposMenu[0]
+}
+
+export function espacioDeSeccion(id) {
+  return grupoDeSeccion(id).espacio
+}
+
+export function seccionesDeEspacio(espacio) {
+  return gruposMenu
+    .filter(grupo => grupo.espacio === espacio)
+    .flatMap(grupo => grupo.enlaces)
+}
+
+export function rutaDeSeccion(id) {
+  const espacio = espacioDeSeccion(id)
+  return `/admin/${espacio}#${id}`
 }

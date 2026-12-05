@@ -82,9 +82,14 @@ Desde la Agenda también podés consultar estas instrucciones en **Menú de cuen
 
 ---
 
-## 3. Guía para administración (`/admin` y `/admin/agenda`)
+## 3. Guía para administración (`/admin`, `/admin/agenda`, `/admin/sitio` y `/admin/configuracion`)
 
-Además de todo lo anterior, una cuenta con permiso de administración puede gestionar la agenda completa y la configuración del centro.
+Además de todo lo anterior, una cuenta con permiso de administración dispone de una **barra superior de áreas** (**Inicio**, **Agenda**, **Sitio web** y **Configuración**) para mantener cada tarea separada y sin ruido visual:
+
+- **`/admin` (Inicio):** tablero limpio con accesos directos a las tres áreas del panel (al iniciar sesión te lleva directo a la Agenda; podés volver al tablero en cualquier momento tocando **Inicio**).
+- **`/admin/agenda` (Agenda):** operación diaria únicamente (*Turnos*, *Clientes*, *Resumen operativo*, *Mensajes privados* y, si tenés perfil profesional, una tarjeta aparte **Mi perfil** con *Mis horarios* y *Horarios no disponibles*).
+- **`/admin/sitio` (Sitio web):** todo lo que se muestra en la página pública.
+- **`/admin/configuracion` (Configuración):** estructura del gabinete (*Servicios*, *Profesionales*, *Espacios*, *Horarios*, *Preparación*) y *Acceso y seguridad* (*Cuentas administradoras* y *Auditoría*).
 
 ### Operación diaria en la Agenda (`/admin/agenda`)
 - **Conmutador de vista:** cambiá en un toque entre **General** (todo el centro), **Mi agenda** (si tenés perfil profesional) y **Profesional** (ver la agenda de una integrante puntual).
@@ -95,41 +100,45 @@ Además de todo lo anterior, una cuenta con permiso de administración puede ges
 - **Resumen operativo (`/admin/agenda#resumen`):** permite consultar los totales generales del centro o filtrar por una profesional específica, e imprimir el reporte.
 - **Historial del turno:** muestra la cronología de alta, cambios (incluida la promoción aplicada), señas, preparaciones y cancelaciones.
 
-### Configuración del centro en `/admin`
+### Gestión del sitio público en `/admin/sitio`
 Todos los formularios de alta y edición se abren en ventanas modales.
 
-1. **Servicios (`/admin#servicios`) y Promociones (`/admin#promociones`):**
+1. **Portada y secciones (`/admin/sitio#portada`):** en una única lista ordenada tal como aparece el sitio público, cada bloque muestra si está **Visible** u **Oculto**, un resumen actual y sus botones **Ocultar / Mostrar** y **Editar** en ventana modal:
+   - **Portada principal**, **Método Zenli**, **Nuestro espacio** y **Tarjeta de sitio bajado («Solo imagen»):** textos, imagen propia (o restauración de la imagen/textos originales).
+   - **Servicios**, **Promociones**, **Nuestro equipo** y **Preguntas frecuentes:** título y texto introductorio de la sección, más un acceso directo para editar su contenido detallado.
+   - **Ubicación**, **Horarios** y **Consultas:** abren el modal de **Datos de contacto** (WhatsApp, dirección, horarios generales informativos y redes) enfocado en el campo elegido.
+   - **Cabecera, títulos de contacto y pie:** subtítulo bajo la marca, títulos de los bloques de contacto y pie de página.
+2. **Servicios en el sitio (`/admin/sitio#servicios-portada`) y Promociones (`/admin/sitio#promociones`):** lo que se muestra en el sitio público se edita sin acotar la agenda. En servicios podés cargar título comercial para la web (opcional, si queda vacío usa el nombre de agenda), subtítulo/enfoque breve, resumen de tarjeta, explicación «¿De qué se trata?», lista de beneficios (uno por línea), aclaraciones/recomendaciones, duración informada en la web, referencia de valor opcional e imagen. En promociones podés cargar nombre corto de agenda y, por separado para la web, título comercial, etiqueta destacada, texto de vigencia, descripción principal, detalle ampliado, condiciones e imagen.
+3. **Equipo en el sitio (`/admin/sitio#equipo-portada`):** elegí cómo presentar al equipo (oculto, solo nombres o nombres con foto), su orden y visibilidad individual.
+4. **Preguntas frecuentes (`/admin/sitio#preguntas-frecuentes`):** creá, editá, reordená, ocultá o eliminá preguntas frecuentes que se muestran en formato desplegable en el sitio público (si no hay ninguna visible, la sección no aparece en la web).
+
+### Configuración del centro y seguridad en `/admin/configuracion`
+Todos los formularios de alta y edición se abren en ventanas modales.
+
+1. **Servicios (`/admin/configuracion#servicios`):**
    - Creá o editá servicios, su duración informativa y cantidad de profesionales requeridos.
-   - Definí **tiempos de preparación previa y posterior** propios para cada servicio (o dejá vacío para heredar el respaldo general de `/admin#preparacion`).
+   - Definí **tiempos de preparación previa y posterior** propios para cada servicio (o dejá vacío para heredar el respaldo general de `/admin/configuracion#preparacion`).
    - Marcá **Espacios habilitados** si un servicio solo puede realizarse en determinadas salas o boxes. Si no marcás ninguno, admite cualquier espacio activo.
    - **Vigente vs. Oculto en web:** tanto servicios como promociones distinguen **Vigencia** (si se pueden aplicar a turnos nuevos) de **Visibilidad en web** (si se muestran en el sitio público). Un ítem **vigente y oculto en web** se puede seguir usando en la agenda (*solo agenda*). Al marcarlo **no vigente**, se oculta automáticamente de la web y deja de ofrecerse para turnos nuevos, conservando intactos los turnos anteriores.
-   - **Presentación web ampliada (`/admin#servicios-portada` y `/admin#promociones`):** lo que se muestra en el sitio público se edita sin acotar la agenda. En servicios podés cargar título comercial para la web (opcional, si queda vacío usa el nombre de agenda), subtítulo/enfoque breve, resumen de tarjeta, explicación «¿De qué se trata?», lista de beneficios (uno por línea), aclaraciones/recomendaciones, duración informada en la web, referencia de valor opcional e imagen. En promociones podés cargar nombre corto de agenda y, por separado para la web, título comercial, etiqueta destacada, texto de vigencia, descripción principal, detalle ampliado, condiciones e imagen.
-   - **Portada y secciones (`/admin#portada`, en el bloque *Sitio web* del menú):** en una única lista ordenada tal como aparece el sitio público, cada bloque muestra si está **Visible** u **Oculto**, un resumen actual y sus botones **Ocultar / Mostrar** y **Editar** en ventana modal:
-     - **Portada principal**, **Método Zenli**, **Nuestro espacio** y **Tarjeta de sitio bajado («Solo imagen»):** textos, imagen propia (o restauración de la imagen/textos originales).
-     - **Servicios**, **Promociones**, **Nuestro equipo** y **Preguntas frecuentes:** título y texto introductorio de la sección, más un acceso directo para editar su contenido detallado.
-     - **Ubicación**, **Horarios** y **Consultas:** abren el modal de **Datos de contacto** (WhatsApp, dirección, horarios generales informativos y redes) enfocado en el campo elegido.
-     - **Cabecera, títulos de contacto y pie:** subtítulo bajo la marca, títulos de los bloques de contacto y pie de página.
-   - **Preguntas frecuentes (`/admin#preguntas-frecuentes`):** creá, editá, reordená, ocultá o eliminá preguntas frecuentes que se muestran en formato desplegable en el sitio público (si no hay ninguna visible, la sección no aparece en la web).
 
-
-2. **Espacios (`/admin#espacios`):**
+2. **Espacios (`/admin/configuracion#espacios`):**
    - Creá o editá salas/boxes y su detalle.
    - **Desactivar / Reactivar:** impide desactivar un espacio si tiene turnos o preparaciones vigentes/futuras. Un espacio inactivo deja de ofrecerse al agendar.
    - **Bloqueos:** cargá bloqueos de mantenimiento por franja horaria o día completo (con motivo opcional). No se superponen con turnos ni preparaciones existentes y se descuentan de la disponibilidad.
 
-3. **Profesionales (`/admin#profesionales`):**
+3. **Profesionales (`/admin/configuracion#profesionales`):**
    - Creá perfiles profesionales (con o sin cuenta de acceso) y editá su nombre y **Servicios habilitados** (especialidades). Si no marcás ningún servicio, la profesional puede atender todos.
    - Dá de baja o reactivá perfiles (la baja se impide si existen turnos futuros asignados).
    - Desde **Cuenta** podés crear o vincular una cuenta, cambiar el correo de ingreso, activar/desactivar el acceso, otorgar o revocar permisos de administración, generar una nueva contraseña temporal y **ver o revocar las claves de acceso (huella/PIN)** de esa persona (útil si perdió o cambió el teléfono).
 
-4. **Cuentas internas (`/admin#cuentas`):**
-   - Gestión centralizada de cuentas con acceso al panel (incluidas administradoras sin perfil profesional), contraseñas, permisos y claves de acceso.
-
-5. **Horarios habituales (`/admin#horarios-profesionales`):**
+4. **Horarios habituales (`/admin/configuracion#horarios-profesionales`):**
    - Elegí entre **agendado manual** o **horarios por franjas** (semanales o fechas puntuales), excepciones por fecha y horarios no disponibles de cada profesional. El sistema impide guardar cambios que dejen afuera turnos futuros ya cargados.
 
-6. **Fichas de clientes:**
+5. **Fichas de clientes (`/admin/agenda#clientes`):**
    - Buscá, creá o editá fichas desde la agenda, vinculalas a turnos, cargá notas de cabina y marcá **No contactar** cuando el cliente lo solicite.
 
-7. **Accesos y seguridad (`/admin#auditoria`):**
+6. **Cuentas administradoras (`/admin/configuracion#cuentas`):**
+   - Gestión centralizada de cuentas con acceso al panel (incluidas administradoras sin perfil profesional), contraseñas, permisos y claves de acceso.
+
+7. **Accesos y seguridad (`/admin/configuracion#auditoria`):**
    - Consulta de registros de auditoría: ingresos, intentos fallidos, demoras de seguridad, salidas, cambios de correo/permisos y creación o revocación de claves de acceso.

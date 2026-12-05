@@ -9,3 +9,4 @@
 /zenli-*.dump
 /.idea
 /tests/webauthn-e2e/node_modules/
+/docs/manual-nataly-zenli.pdf

@@ -304,15 +304,29 @@ async function verificarMovil() {
     await tapElemento(page, 'details.cuenta-zenli summary')
     console.log('   ✓ Menú de cuenta móvil abre y cierra sin desborde.')
 
-    // 8. Menú hamburguesa y recorrido de todas las secciones de /admin en móvil
-    console.log('8. Verificando menú hamburguesa y pestañas de /admin en 390x844...')
-    await page.goto(`${ORIGEN}/admin#servicios`, { waitUntil: 'networkidle0' })
+    // 8. Tablero /admin, /admin/sitio y menú hamburguesa en /admin/configuracion en móvil
+    console.log('8. Verificando tablero /admin, /admin/sitio y /admin/configuracion en 390x844...')
+    await page.goto(`${ORIGEN}/admin`, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.tablero-inicio .tarjeta-area', { visible: true, timeout: 8000 })
+    const tarjetasInicio = await page.$$eval('.tablero-inicio .tarjeta-area', els => els.length)
+    if (tarjetasInicio !== 3) {
+      throw new Error(`Esperaba 3 tarjetas en el tablero /admin, encontré ${tarjetasInicio}.`)
+    }
+    await verificarSinDesborde(page, 'Tablero /admin')
+    console.log('   ✓ Tablero /admin (3 áreas sin menú lateral) sin desborde móvil.')
+
+    await page.goto(`${ORIGEN}/admin/sitio`, { waitUntil: 'networkidle0' })
     await page.waitForSelector('.boton-menu', { visible: true, timeout: 8000 })
-    await verificarSinDesborde(page, '/admin#servicios')
+    await verificarSinDesborde(page, '/admin/sitio')
+    console.log('   ✓ /admin/sitio sin desborde móvil.')
+
+    await page.goto(`${ORIGEN}/admin/configuracion#servicios`, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.boton-menu', { visible: true, timeout: 8000 })
+    await verificarSinDesborde(page, '/admin/configuracion#servicios')
 
     const navInicialOculta = await page.$eval('#navegacion-admin', el => getComputedStyle(el).display === 'none')
     if (!navInicialOculta) {
-      throw new Error('El menú lateral de /admin debería iniciar colapsado en móvil (390px).')
+      throw new Error('El menú lateral de /admin/configuracion debería iniciar colapsado en móvil (390px).')
     }
 
     // Abrir modal de edición de servicio en móvil y comprobar que cabe sin desborde
@@ -335,14 +349,14 @@ async function verificarMovil() {
     for (const seccion of seccionesAdmin) {
       await tapElemento(page, '.boton-menu')
       await page.waitForSelector('#navegacion-admin.abierto', { visible: true, timeout: 4000 })
-      await tapElemento(page, `#navegacion-admin a[href="/admin#${seccion.hash}"]`)
+      await tapElemento(page, `#navegacion-admin a[href="/admin/configuracion#${seccion.hash}"]`)
       await new Promise(r => setTimeout(r, 450))
       const cerradoTrasElegir = await page.$eval('#navegacion-admin', el => !el.classList.contains('abierto'))
       if (!cerradoTrasElegir) {
         throw new Error(`El menú hamburguesa no se cerró al seleccionar #${seccion.hash}.`)
       }
-      await verificarSinDesborde(page, `/admin#${seccion.hash}`)
-      console.log(`   ✓ /admin#${seccion.hash} (${seccion.texto}) sin desborde móvil.`)
+      await verificarSinDesborde(page, `/admin/configuracion#${seccion.hash}`)
+      console.log(`   ✓ /admin/configuracion#${seccion.hash} (${seccion.texto}) sin desborde móvil.`)
 
       // En #profesionales, probar el modal Editar (con servicios habilitados) y, si hay cuenta, el modal Cuenta en 390px
       if (seccion.hash === 'profesionales') {
