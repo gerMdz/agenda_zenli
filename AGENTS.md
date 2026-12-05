@@ -12,3 +12,4 @@ Leé primero `docs/decisiones.md`, `docs/modelo-datos.md`, `docs/reglas-agenda.m
 - Antes de cambios destructivos, solicitá confirmación. Ejecutá pruebas cuando sea posible e informá qué verificaste realmente.
 - Para futuras decisiones, actualizá `docs/decisiones.md` y `docs/pendientes.md`.
 - Los formularios de creación y edición deben abrirse en ventanas modales.
+- El manual personal en PDF para Nataly (`docs/manual-nataly-zenli*.pdf`) está en `.gitignore` y **nunca** debe subirse al repositorio. Cada vez que se vuelva a generar, debe versionarse explícitamente tanto en el nombre del archivo (por ejemplo, `docs/manual-nataly-zenli-v2.pdf`, `v3`, etc.) como en el pie de página del documento (versión y fecha) para distinguirlo con claridad de entregas anteriores.
