@@ -1273,6 +1273,7 @@ onBeforeUnmount(() => {
             <div class="atajos-area">
               <a href="/admin/agenda#clientes">Clientes</a>
               <a href="/admin/agenda#resumen">Resumen operativo</a>
+              <a href="/admin/agenda#tickets">Tickets</a>
               <a v-if="usuario.profesional_id" href="/admin/agenda#mis-horarios">Mis horarios</a>
             </div>
           </div>

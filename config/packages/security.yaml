@@ -38,5 +38,6 @@ security:
         - { path: ^/api/admin/sesion/oauth/(?:google|facebook)(?:/callback)?$, roles: PUBLIC_ACCESS }
         - { path: ^/api/admin/claves-acceso(/|$), roles: ROLE_AGENDA }
         - { path: ^/api/admin/agenda$, roles: ROLE_AGENDA }
-        - { path: ^/api/admin/agenda/(turnos|preparaciones|mensajes|clientes|resumen)(/|$), roles: ROLE_AGENDA }
+        - { path: ^/api/admin/agenda/tickets/[^/]+/(?:estado|github)$, roles: ROLE_ADMIN }
+        - { path: ^/api/admin/agenda/(turnos|preparaciones|mensajes|clientes|resumen|tickets)(/|$), roles: ROLE_AGENDA }
         - { path: ^/api/admin, roles: ROLE_ADMIN }

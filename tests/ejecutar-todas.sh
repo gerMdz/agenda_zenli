@@ -69,10 +69,11 @@ bash tests/servicios-portada-postgresql.sh
 echo "✓ Servicios en portada OK"
 
 echo ""
-echo "=== 8/9: Promociones y visibilidad de portada ==="
+echo "=== 8/9: Promociones, portada y tickets internos ==="
 bash tests/promociones-portada-postgresql.sh
 bash tests/visibilidad-portada-postgresql.sh
-echo "✓ Portada y promociones OK"
+bash tests/tickets-postgresql.sh
+echo "✓ Portada, promociones y tickets OK"
 
 echo ""
 echo "=== 9/9: Compilación del frontend (Vite / Vue 3) ==="

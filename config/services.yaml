@@ -4,6 +4,8 @@ parameters:
     zenli.oauth_google_client_secret: ''
     zenli.oauth_facebook_client_id: ''
     zenli.oauth_facebook_client_secret: ''
+    zenli.github_repo: ''
+    zenli.github_token: ''
 
 services:
     _defaults:
@@ -18,6 +20,8 @@ services:
 
     App\Administracion\:
         resource: ../src/Administracion/
+
+    App\Administracion\PublicadorIssuesGitHub: '@App\Administracion\ClienteCurlGitHub'
 
     App\Seguridad\:
         resource: ../src/Seguridad/
