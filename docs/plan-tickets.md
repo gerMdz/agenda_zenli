@@ -74,22 +74,22 @@ Migración única `Version20261206000100` con dos tablas chicas y restricciones 
 
 ## 4. Permisos, seguridad y API HTTP
 
-Rutas bajo `/api/admin/agenda/tickets` (habilitado a `ROLE_AGENDA` en `config/packages/security.yaml`, con CSRF obligatorio `X-Zenli-CSRF` en todas las escrituras y validación estricta de permisos en el servicio `TicketsInternos`):
+Rutas bajo `/api/admin/tickets` (ruta transversal independiente de la agenda, habilitada a `ROLE_AGENDA` en `config/packages/security.yaml` salvo cambio de estado y publicación a GitHub que exigen `ROLE_ADMIN`, con CSRF obligatorio `X-Zenli-CSRF` en todas las escrituras y validación estricta de permisos en `TicketsInternos`):
 
 | Método | Ruta | Quién puede | Regla |
 |---|---|---|---|
-| `GET` | `/api/admin/agenda/tickets` | `ROLE_AGENDA` | Profesional: solo los propios (`destino = 'admin'`). Admin: todos, filtrables por `destino` y `estado`. |
-| `POST` | `/api/admin/agenda/tickets` | `ROLE_AGENDA` | Profesional: solo `destino = 'admin'`. Admin: `admin_server` o `desarrollador`. |
-| `GET` | `/api/admin/agenda/tickets/{id}` | `ROLE_AGENDA` | Detalle + hilo de respuestas. Profesional: solo si es su propio ticket `destino = 'admin'`. |
-| `POST` | `/api/admin/agenda/tickets/{id}/respuestas` | `ROLE_AGENDA` | Profesional: solo en sus propios tickets abiertos/en curso. Admin: en cualquier ticket. |
-| `PATCH` | `/api/admin/agenda/tickets/{id}/estado` | `ROLE_ADMIN` | Cambia estado (`abierto`, `en_curso`, `resuelto`, `cerrado`). Rechaza `403` para profesional sin admin. |
-| `POST` | `/api/admin/agenda/tickets/{id}/github` | `ROLE_ADMIN` | Crea o reintenta la publicación como Issue en GitHub. Rechaza `422` si `destino = 'admin'` o si ya tiene issue vinculada. |
+| `GET` | `/api/admin/tickets` | `ROLE_AGENDA` | Profesional: solo los propios (`destino = 'admin'`). Admin: todos, filtrables por `destino` y `estado`. |
+| `POST` | `/api/admin/tickets` | `ROLE_AGENDA` | Profesional: solo `destino = 'admin'`. Admin: `admin_server` o `desarrollador`. |
+| `GET` | `/api/admin/tickets/{id}` | `ROLE_AGENDA` | Detalle + hilo de respuestas. Profesional: solo si es su propio ticket `destino = 'admin'`. |
+| `POST` | `/api/admin/tickets/{id}/respuestas` | `ROLE_AGENDA` | Profesional: solo en sus propios tickets abiertos/en curso. Admin: en cualquier ticket. |
+| `PATCH` | `/api/admin/tickets/{id}/estado` | `ROLE_ADMIN` | Cambia estado (`abierto`, `en_curso`, `resuelto`, `cerrado`). Rechaza `403` para profesional sin admin. |
+| `POST` | `/api/admin/tickets/{id}/github` | `ROLE_ADMIN` | Crea o reintenta la publicación como Issue en GitHub. Rechaza `422` si `destino = 'admin'` o `409` si ya tiene issue vinculada. |
 
 ---
 
 ## 5. Interfaz de usuario (simple y en modales)
 
-Siguiendo las reglas del proyecto (formularios de creación/edición en **ventanas modales**, alto contraste, móvil-first y tablero sin ruido):
+Siguiendo las reglas del proyecto (formularios de creación/edición en **ventanas modales**, alto contraste, móvil-first y tablero sin ruido), el módulo vive en su **propia ruta independiente `/admin/tickets`** (`TicketsPagina.vue` + `TicketsPanel.vue`), accesible desde cualquier área (barra superior **Tickets** para administración y bloque **Soporte → Tickets y pedidos** para profesionales; `/admin/agenda#tickets` redirige automáticamente a `/admin/tickets`):
 
 1. **Modal «Nuevo ticket / pedido»:**
    - Campos: **Destino** (fijo en *Administración* para profesionales; selector *Servidor (`admin_server`)* / *Desarrollo (`desarrollador`)* para administración), **Tipo** (*Pedido*, *Reclamo*, *Ticket*), **Asunto** y **Detalle**.
@@ -113,13 +113,13 @@ Siguiendo las reglas del proyecto (formularios de creación/edición en **ventan
   - Parámetros en `config/services.yaml`, `.env` y `compose.prod.yaml`.
   - Capacidad de sincronización al crear + reintento manual idempotente (nunca duplica si `github_issue_numero` ya existe).
 - **Etapa 3 — Controlador y seguridad HTTP:**
-  - `src/Controller/TicketsController.php`.
-  - Habilitación de `tickets` en `config/packages/security.yaml`.
+  - `src/Controller/TicketsController.php` bajo `/api/admin/tickets`.
+  - Habilitación de `/api/admin/tickets` en `config/packages/security.yaml` y `/admin/tickets` en `docker/nginx/default.conf`.
 - **Etapa 4 — Frontend Vue 3:**
-  - Componente `frontend/src/TicketsPanel.vue` con modales de alta y detalle.
-  - Integración en la navegación elegida (respetando visibilidad por rol y el estilo sin ruido).
+  - Página independiente `frontend/src/TicketsPagina.vue` + componente `frontend/src/TicketsPanel.vue` con modales de alta y detalle.
+  - Acceso transversal en `LayoutAdministracion.vue` / `navegacionAdministracion.js` (barra superior para administración, soporte + retorno rápido a *Mi agenda* para profesionales).
 - **Etapa 5 — Pruebas y verificación:**
-  - Pruebas de dominio + integración PostgreSQL + simulación del cliente GitHub (éxito, error de red, no duplicación, privacidad de payload) en `tests/tickets.php` / `tests/tickets.sh`.
+  - Pruebas de dominio + integración PostgreSQL + simulación del cliente GitHub (éxito, error de red, no duplicación, privacidad de payload) en `tests/tickets-postgresql.php` / `tests/tickets-postgresql.sh`.
   - Cobertura de permisos HTTP y CSRF (anónimo, profesional, otra profesional, admin) en `tests/seguridad-http.php`.
   - Inclusión en `tests/ejecutar-todas.sh`, build de Vite y prueba E2E en Chrome (escritorio + móvil `390×844`).
 - **Etapa 6 — Documentación:**

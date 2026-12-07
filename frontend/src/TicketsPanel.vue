@@ -7,7 +7,7 @@ const props = defineProps({
   modoDemo: { type: Boolean, default: false },
 })
 
-const ruta = '/api/admin/agenda/tickets'
+const ruta = '/api/admin/tickets'
 const esAdmin = computed(() => Boolean(props.usuario?.admin))
 
 const pestana = ref(props.usuario?.admin ? 'admin' : 'propios')

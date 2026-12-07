@@ -28,10 +28,12 @@ async function iniciar() {
   let vista = App
   const esPanelAdmin = ruta === '/admin' || ruta === '/admin/sitio' || ruta === '/admin/configuracion'
   if (ruta === '/admin/agenda') prepararInstalacionAgenda()
-  if (esPanelAdmin || ruta === '/admin/agenda') agregarMetadatosAgenda()
+  if (esPanelAdmin || ruta === '/admin/agenda' || ruta === '/admin/tickets') agregarMetadatosAgenda()
 
   if (esPanelAdmin) {
     vista = (await import('./Administracion.vue')).default
+  } else if (ruta === '/admin/tickets') {
+    vista = (await import('./TicketsPagina.vue')).default
   } else if (ruta === '/admin/agenda') {
     vista = (await import('./AgendaZenli.vue')).default
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {

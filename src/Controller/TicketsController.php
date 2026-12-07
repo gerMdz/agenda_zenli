@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
-#[Route('/api/admin/agenda/tickets')]
+#[Route('/api/admin/tickets')]
 final readonly class TicketsController
 {
     public function __construct(

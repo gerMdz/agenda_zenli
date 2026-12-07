@@ -10,8 +10,17 @@ const props = defineProps({
 })
 
 const menuAbierto = ref(false)
-const mostrarBarraAreas = computed(() => Boolean(props.usuario?.admin && !props.soloAgenda))
-const mostrarMenuLateral = computed(() => Boolean(props.usuario && props.area !== 'inicio'))
+const mostrarBarraAreas = computed(() => Boolean(
+  props.usuario && !props.soloAgenda && (props.usuario.admin || props.area === 'tickets'),
+))
+const enlacesBarraAreas = computed(() => {
+  if (props.usuario?.admin) return areasNavegacion
+  return [
+    { id: 'agenda', nombre: '← Mi agenda', href: '/admin/agenda' },
+    { id: 'tickets', nombre: 'Tickets', href: '/admin/tickets' },
+  ]
+})
+const mostrarMenuLateral = computed(() => Boolean(props.usuario && props.area !== 'inicio' && props.area !== 'tickets'))
 const grupoAgendaConfig = computed(() => gruposMenu.find(grupo => grupo.id === 'agenda-config'))
 const grupoSitio = computed(() => gruposMenu.find(grupo => grupo.id === 'sitio'))
 const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso'))
@@ -19,9 +28,9 @@ const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso
 
 <template>
   <div class="estructura" :class="{ autenticada: mostrarMenuLateral, 'con-barra': mostrarBarraAreas }">
-    <nav v-if="mostrarBarraAreas" class="barra-areas" aria-label="Áreas de administración">
+    <nav v-if="mostrarBarraAreas" class="barra-areas" :class="{ 'barra-areas--profesional': !usuario?.admin }" aria-label="Áreas de navegación">
       <a
-        v-for="item in areasNavegacion"
+        v-for="item in enlacesBarraAreas"
         :key="item.id"
         :href="item.href"
         class="area-enlace"
@@ -49,7 +58,6 @@ const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso
               <a v-if="!soloAgenda" href="/admin/agenda#clientes" :aria-current="seccion === 'clientes' ? 'page' : undefined" @click="menuAbierto = false">Clientes</a>
               <a v-if="!soloAgenda" href="/admin/agenda#resumen" :aria-current="seccion === 'resumen' ? 'page' : undefined" @click="menuAbierto = false">Resumen operativo</a>
               <a v-if="!soloAgenda" href="/admin/agenda#mensajes" :aria-current="seccion === 'mensajes' ? 'location' : undefined" @click="menuAbierto = false">Mensajes privados</a>
-              <a v-if="!soloAgenda" href="/admin/agenda#tickets" :aria-current="seccion === 'tickets' ? 'page' : undefined" @click="menuAbierto = false">Tickets y pedidos</a>
             </div>
           </section>
 
@@ -60,6 +68,15 @@ const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso
             <div class="grupo-menu">
               <a href="/admin/agenda#mis-horarios" :aria-current="seccion === 'mis-horarios' ? 'page' : undefined" @click="menuAbierto = false">Mis horarios</a>
               <a href="/admin/agenda#horarios-no-disponibles" :aria-current="seccion === 'horarios-no-disponibles' ? 'page' : undefined" @click="menuAbierto = false">Horarios no disponibles</a>
+            </div>
+          </section>
+
+          <section v-if="!usuario.admin && !soloAgenda" class="bloque-menu bloque-menu--soporte" aria-label="Soporte y pedidos">
+            <div class="bloque-cabecera">
+              <p class="bloque-titulo">Soporte</p>
+            </div>
+            <div class="grupo-menu">
+              <a href="/admin/tickets" @click="menuAbierto = false">Tickets y pedidos</a>
             </div>
           </section>
         </template>
@@ -143,6 +160,9 @@ const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso
 .area-enlace[aria-current="page"] { background: #214d3a; color: #fffdfa; font-weight: 700; }
 .area-enlace--sitio[aria-current="page"] { background: #8c631c; color: #fffdfa; }
 .area-enlace--configuracion[aria-current="page"] { background: #364b41; color: #fffdfa; }
+.area-enlace--tickets { margin-left: auto; }
+.barra-areas--profesional .area-enlace--tickets { margin-left: 0; }
+.area-enlace--tickets[aria-current="page"] { background: #265347; color: #fffdfa; }
 .barra-areas a:focus-visible { outline: 2px solid #8f631e; outline-offset: 2px; }
 
 .menu { position: sticky; top: 1rem; margin-block: clamp(.5rem, 2vw, 1.4rem) clamp(1.25rem, 4vw, 2.6rem); max-height: calc(100dvh - 2rem); overflow-y: auto; }
@@ -150,12 +170,14 @@ const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso
 .bloque-menu { display: grid; gap: .35rem; padding: .75rem; border: 1px solid #e4dac3; border-radius: .9rem; background: #fffaf1; }
 .bloque-menu--agenda { border-color: #c8dbce; border-left: 4px solid #214d3a; }
 .bloque-menu--perfil { background: #f7f4ec; border-color: #d9d1bf; border-left: 4px solid #5c7a69; }
+.bloque-menu--soporte { background: #f5f2ea; border-color: #d7cfbc; border-left: 4px solid #265347; }
 .bloque-menu--sitio { background: #fcf4e1; border-color: #dfc68e; border-left: 4px solid #a87a2a; }
 .bloque-menu--config { border-color: #cbd5cf; border-left: 4px solid #364b41; }
 .bloque-menu--acceso { background: #faf6ee; border-color: #dfd6c3; border-left: 4px solid #6c7a70; }
 .bloque-cabecera { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 0 .4rem .25rem; }
 .bloque-titulo { margin: 0; font-size: .73rem; letter-spacing: .09em; text-transform: uppercase; font-weight: 800; color: #214d3a; }
 .bloque-menu--perfil .bloque-titulo { color: #3f5c4c; }
+.bloque-menu--soporte .bloque-titulo { color: #265347; }
 .bloque-menu--sitio .bloque-titulo { color: #79571c; }
 .bloque-menu--config .bloque-titulo { color: #2d4238; }
 .bloque-menu--acceso .bloque-titulo { color: #4e5e53; }
@@ -176,6 +198,8 @@ const grupoAcceso = computed(() => gruposMenu.find(grupo => grupo.id === 'acceso
   .estructura.autenticada { display: block; }
   .barra-areas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; padding: .3rem; }
   .area-enlace { padding: .45rem .55rem; font-size: .84rem; }
+  .area-enlace--tickets { margin-left: 0; grid-column: 1 / -1; }
+  .barra-areas--profesional .area-enlace--tickets { grid-column: auto; }
   .menu { position: static; margin-block: .65rem 0; max-height: none; overflow: visible; }
   .menu nav { display: none; margin-top: .45rem; }
   .menu nav.abierto { display: grid; }

@@ -78,19 +78,20 @@ Desde la Agenda también podés consultar estas instrucciones en **Menú de cuen
 ### Hoja del día, Mensajes privados, Tickets y Modo Demo
 - **Hoja del día:** abre una planilla diaria imprimible (o exportable a PDF) con horarios, clientes, teléfonos, señas, promociones aplicadas, avisos de «No contactar» y espacio para notas de gabinete.
 - **Mensajes privados:** bandeja interna entre integrantes del equipo; solo el remitente y el destinatario pueden leer cada mensaje.
-- **Tickets y pedidos (`/admin/agenda#tickets`):** permite enviar pedidos, reclamos o consultas a Administración en ventana modal y seguir sus respuestas y estado (*Abierto*, *En curso*, *Resuelto*, *Cerrado*). Cada profesional solo ve sus propios tickets.
+- **Tickets y pedidos (`/admin/tickets`):** accesible desde **Soporte → Tickets y pedidos** en tu menú; permite enviar pedidos, reclamos o consultas a Administración en ventana modal y seguir sus respuestas y estado (*Abierto*, *En curso*, *Resuelto*, *Cerrado*). Cada profesional solo ve sus propios tickets.
 - **✨ Ver demo:** abre un entorno de práctica en memoria (identificado con un banner superior ámbar) para probar la agenda, el recordatorio editable, el historial rápido, el resumen operativo, la Hoja del día o el aviso de «No contactar» sin modificar datos reales.
 
 ---
 
-## 3. Guía para administración (`/admin`, `/admin/agenda`, `/admin/sitio` y `/admin/configuracion`)
+## 3. Guía para administración (`/admin`, `/admin/agenda`, `/admin/sitio`, `/admin/configuracion` y `/admin/tickets`)
 
-Además de todo lo anterior, una cuenta con permiso de administración dispone de una **barra superior de áreas** (**Inicio**, **Agenda**, **Sitio web** y **Configuración**) para mantener cada tarea separada y sin ruido visual:
+Además de todo lo anterior, una cuenta con permiso de administración dispone de una **barra superior de áreas** (**Inicio**, **Agenda**, **Sitio web**, **Configuración** y **Tickets**) para mantener cada tarea separada y sin ruido visual:
 
 - **`/admin` (Inicio):** tablero limpio con accesos directos a las tres áreas del panel (al iniciar sesión te lleva directo a la Agenda; podés volver al tablero en cualquier momento tocando **Inicio**).
-- **`/admin/agenda` (Agenda):** operación diaria únicamente (*Turnos*, *Clientes*, *Resumen operativo*, *Mensajes privados*, *Tickets y pedidos* y, si tenés perfil profesional, una tarjeta aparte **Mi perfil** con *Mis horarios* y *Horarios no disponibles*).
+- **`/admin/agenda` (Agenda):** operación diaria únicamente (*Turnos*, *Clientes*, *Resumen operativo*, *Mensajes privados* y, si tenés perfil profesional, una tarjeta aparte **Mi perfil** con *Mis horarios* y *Horarios no disponibles*).
 - **`/admin/sitio` (Sitio web):** todo lo que se muestra en la página pública.
 - **`/admin/configuracion` (Configuración):** estructura del gabinete (*Servicios*, *Profesionales*, *Espacios*, *Horarios*, *Preparación*) y *Acceso y seguridad* (*Cuentas administradoras* y *Auditoría*).
+- **`/admin/tickets` (Tickets y pedidos):** ruta independiente accesible desde cualquier sección del panel. Cuenta con dos pestañas: **Del equipo** (responder y resolver pedidos de profesionales hacia administración, 100% internos) y **Servidor y desarrollo** (crear reclamos o pedidos técnicos dirigidos a `admin_server` o `desarrollador`; cuando GitHub está configurado en el servidor, se crean automáticamente como Issues etiquetadas en el repositorio con botón de reintento si hay error de red).
 
 ### Operación diaria en la Agenda (`/admin/agenda`)
 - **Conmutador de vista:** cambiá en un toque entre **General** (todo el centro), **Mi agenda** (si tenés perfil profesional) y **Profesional** (ver la agenda de una integrante puntual).
@@ -99,7 +100,6 @@ Además de todo lo anterior, una cuenta con permiso de administración dispone d
 - **Preparaciones y bloqueos en la grilla:** podés ajustar manualmente el bloque de **Prep. previa** o **Prep. posterior** de un turno, marcar/quitar **feriados** y quitar bloqueos de espacio o de profesional.
 - **Plantilla de recordatorio:** al tocar **💬 Recordar** en cualquier turno, podés desplegar **Editar texto predeterminado del centro** para personalizar el mensaje base con variables como `{cliente}`, `{servicio}`, `{dia}`, `{hora}`, `{profesional}` y `{promocion}`.
 - **Resumen operativo (`/admin/agenda#resumen`):** permite consultar los totales generales del centro o filtrar por una profesional específica, e imprimir el reporte.
-- **Tickets y pedidos (`/admin/agenda#tickets`):** cuenta con dos pestañas: **Del equipo** (responder y resolver pedidos de profesionales hacia administración, 100% internos) y **Servidor y desarrollo** (crear reclamos o pedidos técnicos dirigidos a `admin_server` o `desarrollador`; cuando GitHub está configurado en el servidor, se crean automáticamente como Issues etiquetadas en el repositorio con botón de reintento si hay error de red).
 - **Historial del turno:** muestra la cronología de alta, cambios (incluida la promoción aplicada), señas, preparaciones y cancelaciones.
 
 ### Gestión del sitio público en `/admin/sitio`

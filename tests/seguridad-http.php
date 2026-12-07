@@ -132,8 +132,8 @@ $agenda = [
     'POST /api/admin/agenda/clientes/buscar', 'POST /api/admin/agenda/clientes/{id}/reactivar', 'POST /api/admin/agenda/clientes/{id}/observaciones',
     'GET /api/admin/agenda/resumen',
     'GET /api/admin/agenda/mensajes', 'POST /api/admin/agenda/mensajes',
-    'GET /api/admin/agenda/tickets', 'POST /api/admin/agenda/tickets',
-    'GET /api/admin/agenda/tickets/{id}', 'POST /api/admin/agenda/tickets/{id}/respuestas',
+    'GET /api/admin/tickets', 'POST /api/admin/tickets',
+    'GET /api/admin/tickets/{id}', 'POST /api/admin/tickets/{id}/respuestas',
 ];
 $revisadas = 0;
 $agendaRevisadas = [];
@@ -405,27 +405,27 @@ verificar($estadoResAdmin === 200 && ($datosResAdmin['alcance_propio'] ?? null) 
 verificar($estadoResPro === 200 && ($datosResPro['alcance_propio'] ?? null) === true, 'Una profesional consulta el resumen operativo acotado a sus propios turnos.');
 
 // Tickets, reclamos y pedidos (permisos por rol y CSRF).
-verificar($anonima->pedir('GET', '/api/admin/agenda/tickets')[0] === 401, 'Los tickets exigen sesión.');
-verificar($profesional->pedir('POST', '/api/admin/agenda/tickets', [
+verificar($anonima->pedir('GET', '/api/admin/tickets')[0] === 401, 'Los tickets exigen sesión.');
+verificar($profesional->pedir('POST', '/api/admin/tickets', [
     'tipo' => 'pedido', 'destino' => 'admin', 'asunto' => 'Sin CSRF', 'descripcion' => 'Debe fallar sin token.',
 ], false)[0] === 403, 'Crear un ticket exige token CSRF.');
-[$estadoTickPro, $datosTickPro] = $profesional->pedir('POST', '/api/admin/agenda/tickets', [
+[$estadoTickPro, $datosTickPro] = $profesional->pedir('POST', '/api/admin/tickets', [
     'tipo' => 'pedido', 'destino' => 'admin', 'asunto' => 'Pedido de insumos', 'descripcion' => 'Faltan toallas en cabina.',
 ]);
 $ticketProId = $datosTickPro['ticket']['id'] ?? null;
 verificar($estadoTickPro === 201 && is_int($ticketProId), 'Una profesional puede crear un ticket dirigido a administración.');
-verificar($profesional->pedir('POST', '/api/admin/agenda/tickets', [
+verificar($profesional->pedir('POST', '/api/admin/tickets', [
     'tipo' => 'reclamo', 'destino' => 'admin_server', 'asunto' => 'No autorizado', 'descripcion' => 'No debe permitirse.',
 ])[0] === 403, 'Una profesional no puede crear tickets para admin_server.');
-verificar($profesional->pedir('PATCH', "/api/admin/agenda/tickets/$ticketProId/estado", ['estado' => 'cerrado'])[0] === 403, 'Una profesional no puede cambiar el estado de un ticket.');
-verificar($profesional->pedir('POST', "/api/admin/agenda/tickets/$ticketProId/github", [])[0] === 403, 'Una profesional no puede publicar tickets en GitHub.');
-[$estadoTickAdmin, $datosTickAdmin] = $admin->pedir('POST', '/api/admin/agenda/tickets', [
+verificar($profesional->pedir('PATCH', "/api/admin/tickets/$ticketProId/estado", ['estado' => 'cerrado'])[0] === 403, 'Una profesional no puede cambiar el estado de un ticket.');
+verificar($profesional->pedir('POST', "/api/admin/tickets/$ticketProId/github", [])[0] === 403, 'Una profesional no puede publicar tickets en GitHub.');
+[$estadoTickAdmin, $datosTickAdmin] = $admin->pedir('POST', '/api/admin/tickets', [
     'tipo' => 'pedido', 'destino' => 'desarrollador', 'asunto' => 'Mejora de reportes', 'descripcion' => 'Agregar filtro adicional.',
 ]);
 $ticketAdminId = $datosTickAdmin['ticket']['id'] ?? null;
 verificar($estadoTickAdmin === 201 && is_int($ticketAdminId), 'Administración puede crear tickets para desarrollador.');
-verificar($profesional->pedir('GET', "/api/admin/agenda/tickets/$ticketAdminId")[0] === 403, 'Una profesional no puede ver tickets técnicos de administración.');
-verificar($admin->pedir('PATCH', "/api/admin/agenda/tickets/$ticketProId/estado", ['estado' => 'resuelto'])[0] === 200, 'Administración actualiza el estado del ticket del equipo.');
+verificar($profesional->pedir('GET', "/api/admin/tickets/$ticketAdminId")[0] === 403, 'Una profesional no puede ver tickets técnicos de administración.');
+verificar($admin->pedir('PATCH', "/api/admin/tickets/$ticketProId/estado", ['estado' => 'resuelto'])[0] === 200, 'Administración actualiza el estado del ticket del equipo.');
 fwrite(STDOUT, "Permisos HTTP de preguntas frecuentes, SEO, plantilla de recordatorio, resumen operativo y tickets verificados.\n");
 
 // Una hora sin actividad cierra la sesión.

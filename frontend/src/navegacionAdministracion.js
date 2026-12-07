@@ -3,6 +3,7 @@ export const areasNavegacion = [
   { id: 'agenda', nombre: 'Agenda', href: '/admin/agenda' },
   { id: 'sitio', nombre: 'Sitio web', href: '/admin/sitio' },
   { id: 'configuracion', nombre: 'Configuración', href: '/admin/configuracion' },
+  { id: 'tickets', nombre: 'Tickets', href: '/admin/tickets' },
 ]
 
 export const gruposMenu = [

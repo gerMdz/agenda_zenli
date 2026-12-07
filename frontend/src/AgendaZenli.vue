@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import LayoutAdministracion from './LayoutAdministracion.vue'
 import ClientesAgenda from './ClientesAgenda.vue'
 import ResumenOperativoAgenda from './ResumenOperativoAgenda.vue'
-import TicketsPanel from './TicketsPanel.vue'
 import FichaClienteDialog from './FichaClienteDialog.vue'
 import ClavesAccesoAgenda from './ClavesAccesoAgenda.vue'
 import { admiteClavesAcceso } from './clavesAcceso.js'
@@ -69,8 +68,12 @@ function actualizarSeccion() {
     return
   }
   const seccion = window.location.hash.slice(1)
+  if (seccion === 'tickets') {
+    window.location.replace('/admin/tickets')
+    return
+  }
   if (seccion !== 'clientes') fichaId.value = null
-  if (seccion === 'mensajes' || seccion === 'clientes' || seccion === 'resumen' || seccion === 'tickets' || (usuario.value?.profesional_id && ['mis-horarios', 'horarios-no-disponibles'].includes(seccion))) {
+  if (seccion === 'mensajes' || seccion === 'clientes' || seccion === 'resumen' || (usuario.value?.profesional_id && ['mis-horarios', 'horarios-no-disponibles'].includes(seccion))) {
     seccionAgenda.value = seccion
     return
   }
@@ -1779,8 +1782,6 @@ onMounted(() => {
         @seleccionar="fichaId = $event" @ver-turno="abrirResultado" />
       <ResumenOperativoAgenda v-if="seccionAgenda === 'resumen' && !sinConexion && usuario" :api="api" :usuario="usuario"
         :modo-demo="modoDemo" :datos-demo="datos" />
-      <TicketsPanel v-if="seccionAgenda === 'tickets' && !sinConexion && usuario" :api="api" :usuario="usuario"
-        :modo-demo="modoDemo" />
       <HorariosPersonales v-if="esSeccionPersonal" :seccion="seccionAgenda" :consultar="api" />
       <h1 v-if="seccionAgenda === 'mensajes'">Mensajes privados</h1>
       <p v-if="error && !modalAbierto && !modoBloqueo && !mensajeAbierto && !preparacionEditada && !disponibilidadAbierta && !buscandoTurnos && !turnoAsistencia && !confirmandoBorrado" role="alert">{{ error }}</p>
