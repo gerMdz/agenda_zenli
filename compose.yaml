@@ -17,6 +17,9 @@ services:
         build:
             context: .
             target: app
+        environment:
+            ZENLI_GITHUB_REPO: ${ZENLI_GITHUB_REPO:-}
+            ZENLI_GITHUB_TOKEN: ${ZENLI_GITHUB_TOKEN:-}
         volumes:
             - ./bin:/var/www/html/bin
             - ./config:/var/www/html/config
